@@ -40,6 +40,7 @@ input[type="radio"] {
   flex-shrink: 0;
   vertical-align: middle;
 }
+
 input[type="radio"] {
   border-radius: 9999px;
 }
@@ -58,14 +59,17 @@ input[type="color"] {
   background: transparent !important;
   outline: none !important;
 }
+
 input[type="color"]::-webkit-color-swatch-wrapper {
   padding: 0 !important;
   border-radius: 9999px !important;
 }
+
 input[type="color"]::-webkit-color-swatch {
   border: 1.5px solid #cbd5e1 !important;
   border-radius: 9999px !important;
 }
+
 input[type="color"]::-moz-color-swatch {
   border: 1.5px solid #cbd5e1 !important;
   border-radius: 9999px !important;
@@ -110,6 +114,7 @@ input.input-reset:active {
 /* Ensure modern styled inputs never inherit the 20px top margin */
 input[class*="rounded-"],
 input[class*="h-11"],
+input[class*="h-12"],
 input[class*="border-slate-"],
 input[class*="border-gray-"],
 textarea[class*="rounded-"],
@@ -117,23 +122,50 @@ textarea[class*="border-slate-"] {
   margin-top: 0 !important;
 }
 
+/* Ensure explicit heights, paddings, and borders on modern styled inputs are not overridden by legacy defaults */
+input[class*="h-12"],
+input.h-12 {
+  height: 3rem !important;
+  min-height: 3rem !important;
+  max-height: 3rem !important;
+}
+
+input[class*="h-11"],
+input.h-11 {
+  height: 2.75rem !important;
+}
+
+input[class*="p-3"],
+input.p-3 {
+  padding: 0.75rem !important;
+}
+
+input[class*="border-gray-300"] {
+  border-color: #d1d5db !important;
+  border-width: 1px !important;
+}
+
 /* Ensure inputs with leading icon classes keep their left padding */
 input[class*="pl-10"],
 input[class*="!pl-10"] {
   padding-left: 2.5rem !important;
 }
+
 input[class*="pl-8"],
 input[class*="!pl-8"] {
   padding-left: 2rem !important;
 }
+
 input[class*="pl-9"],
 input[class*="!pl-9"] {
   padding-left: 2.25rem !important;
 }
+
 input[class*="pl-11"],
 input[class*="!pl-11"] {
   padding-left: 2.75rem !important;
 }
+
 input[class*="pl-12"],
 input[class*="!pl-12"] {
   padding-left: 3rem !important;
@@ -178,8 +210,8 @@ input[type="file"]::file-selector-button {
 
 /* ── Browser Autofill Reset ─────────────────────────────────────────────────── */
 input:-webkit-autofill,
-input:-webkit-autofill:hover, 
-input:-webkit-autofill:focus, 
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
   -webkit-box-shadow: 0 0 0 1000px white inset !important;
   -webkit-text-fill-color: #111827 !important;
@@ -197,6 +229,7 @@ textarea {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
   .scrollbar-none::-webkit-scrollbar {
     width: 0 !important;
     height: 0 !important;
@@ -204,13 +237,17 @@ textarea {
   }
 }
 
+.no-scrollbar::-webkit-scrollbar,
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+.no-scrollbar,
 .hide-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 /*Add this style for the export csv in the internship payments details modal - 04-08-2026 */
 .export-btn-internship {
   height: 48px;
@@ -237,7 +274,7 @@ textarea {
   overflow: hidden;
 }
 
-.google-login-wrapper > div {
+.google-login-wrapper>div {
   max-width: 100% !important;
 }
 
@@ -266,7 +303,7 @@ textarea {
   width: auto !important;
   max-width: 320px !important;
   box-sizing: border-box !important;
-  overflow: hidden !important;
+  overflow: visible !important;
 }
 
 .react-datepicker__month-container {
@@ -278,7 +315,7 @@ textarea {
 .react-datepicker__header {
   background-color: #f0fdf4 !important;
   border-bottom: 1px solid #e5e7eb !important;
-  padding: 0.65rem 0.5rem 0.4rem !important;
+  padding: 0 0 0.4rem 0 !important;
   border-top-left-radius: 0.75rem !important;
   border-top-right-radius: 0.75rem !important;
   position: relative !important;

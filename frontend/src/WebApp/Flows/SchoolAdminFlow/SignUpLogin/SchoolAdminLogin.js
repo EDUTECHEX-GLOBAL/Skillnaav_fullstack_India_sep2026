@@ -77,7 +77,7 @@ const SchoolAdminLogin = () => {
 
   return (
     <div className="min-h-screen flex font-poppins relative bg-gray-50">
-      <div className="w-1/2 hidden md:flex items-center justify-center bg-gray-100">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center bg-gray-100">
         <img
           src={classroomImg}
           alt="Classroom"
@@ -85,7 +85,7 @@ const SchoolAdminLogin = () => {
         />
       </div>
 
-      <div className="w-full md:w-1/2 flex items-center justify-center bg-white px-4 py-8 sm:p-8">
+      <div className="w-full xl:w-1/2 flex items-center justify-center bg-white px-4 py-8 sm:p-8 min-h-screen">
         <form
           onSubmit={handleLogin}
           className="w-full max-w-md bg-white p-6 sm:p-8 rounded-2xl shadow-lg border border-gray-100 my-auto"

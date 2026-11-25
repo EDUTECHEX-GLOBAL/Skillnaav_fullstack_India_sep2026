@@ -1467,11 +1467,67 @@ const runCode = asyncHandler(async (req, res) => {
           exitCode: d.run?.code ?? 0,
         });
       } catch (err) {
-        console.warn("Self-hosted Piston failed, falling back to Judge0/Wandbox:", err.message);
+        console.warn("Self-hosted Piston failed, checking Judge0 / fallback:", err.message);
       }
     }
 
-    // Primary Cloud Sandbox: Judge0 Community Edition (open-source, 70+ languages, 100% free, high performance)
+    // Optional self-hosted Judge0 CE instance (JUDGE0_API_URL, e.g. http://judge0-vm:2358)
+    const selfHostedJudge0Url = process.env.JUDGE0_API_URL;
+    if (selfHostedJudge0Url) {
+      const judge0Id = JUDGE0_LANGUAGE_IDS[lang];
+      if (judge0Id) {
+        try {
+          const endpoint = selfHostedJudge0Url.replace(/\/+$/, "") + "/submissions?wait=true";
+          const j0Resp = await axios.post(
+            endpoint,
+            {
+              source_code: String(code),
+              language_id: judge0Id,
+              stdin: String(stdin || ""),
+            },
+            { timeout: 15000 }
+          );
+          const j0Data = j0Resp?.data || {};
+          const statusId = j0Data.status?.id;
+          const statusDesc = j0Data.status?.description || "";
+          const stdout = j0Data.stdout || "";
+          const stderr = j0Data.stderr || "";
+          const compileErr =
+            j0Data.compile_output ||
+            (statusId && statusId !== 3 && statusId !== 4 ? statusDesc : "");
+
+          if (stdout || stderr || compileErr || statusId === 3) {
+            const timeBadge = j0Data.time ? ` · ${j0Data.time}s` : "";
+            return res.json({
+              success: true,
+              runner: `Self-Hosted Judge0 CE (${lang.toUpperCase()}${timeBadge})`,
+              stdout,
+              stderr,
+              compileError: compileErr,
+              exitCode: statusId === 3 ? 0 : 1,
+            });
+          }
+        } catch (shErr) {
+          console.warn("Self-hosted Judge0 CE execution failed:", shErr.message);
+        }
+      }
+    }
+
+    // Commercial Compliance Rule: In production, do NOT call public third-party compiler APIs
+    // unless explicitly enabled via ALLOW_PUBLIC_COMPILERS=true.
+    const allowPublicCompilers = process.env.ALLOW_PUBLIC_COMPILERS === "true";
+    if (!allowPublicCompilers) {
+      return res.status(503).json({
+        success: false,
+        runner: "self-hosted-required",
+        message:
+          "Self-hosted compiler runner required. Public compiler APIs are disabled in production for commercial compliance (ALLOW_PUBLIC_COMPILERS=false). Please configure PISTON_API_URL or JUDGE0_API_URL in backend/.env to connect your private execution container.",
+        compileError: "Self-hosted compiler not configured. Public APIs disabled (ALLOW_PUBLIC_COMPILERS=false).",
+        exitCode: 1,
+      });
+    }
+
+    // Opt-in Fallback: Public Judge0 Community Edition (only when ALLOW_PUBLIC_COMPILERS=true)
     const judge0Id = JUDGE0_LANGUAGE_IDS[lang];
     if (judge0Id) {
       try {
@@ -1497,7 +1553,7 @@ const runCode = asyncHandler(async (req, res) => {
           const timeBadge = j0Data.time ? ` · ${j0Data.time}s` : "";
           return res.json({
             success: true,
-            runner: `Judge0 CE (${lang.toUpperCase()}${timeBadge})`,
+            runner: `Public Judge0 CE (${lang.toUpperCase()}${timeBadge})`,
             stdout,
             stderr,
             compileError: compileErr,
@@ -1505,7 +1561,7 @@ const runCode = asyncHandler(async (req, res) => {
           });
         }
       } catch (j0Err) {
-        console.warn("Judge0 CE execution failed, falling back to Wandbox:", j0Err.message);
+        console.warn("Public Judge0 CE execution failed, falling back to Wandbox:", j0Err.message);
       }
     }
 
@@ -1599,6 +1655,38 @@ const runCode = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Get Compiler Runner & Concurrency Health
+// @route   GET /api/cad/health  |  GET /api/daily-work/health
+const getCompilerHealth = asyncHandler(async (req, res) => {
+  const allowPublic = process.env.ALLOW_PUBLIC_COMPILERS === "true";
+  const pistonUrl = process.env.PISTON_API_URL || null;
+  const judge0Url = process.env.JUDGE0_API_URL || null;
+  const localPy = getLocalPythonCommand();
+
+  res.json({
+    success: true,
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+    queue: {
+      maxConcurrency: compilationQueue.maxConcurrency,
+      running: compilationQueue.running,
+      queued: compilationQueue.queue.length,
+    },
+    policy: {
+      allowPublicCompilers: allowPublic,
+      productionStrictSelfHosted: !allowPublic,
+    },
+    runners: {
+      selfHostedPiston: Boolean(pistonUrl),
+      pistonEndpoint: pistonUrl ? pistonUrl.replace(/\/\/[^@]+@/, "//***@") : null,
+      selfHostedJudge0: Boolean(judge0Url),
+      judge0Endpoint: judge0Url ? judge0Url.replace(/\/\/[^@]+@/, "//***@") : null,
+      localNode22: true,
+      localPython: Boolean(localPy),
+    },
+  });
+});
+
 module.exports = {
   getCadConfig,
   getPartnerInternships,
@@ -1615,5 +1703,6 @@ module.exports = {
   listSubmissionsForAssignment,
   gradeSubmission,
   runCode,
+  getCompilerHealth,
 };
 

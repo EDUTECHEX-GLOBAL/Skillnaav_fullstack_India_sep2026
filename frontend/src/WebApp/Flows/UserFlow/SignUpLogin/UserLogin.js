@@ -140,9 +140,9 @@ const UserLogin = () => {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen font-poppins">
+    <div className="flex flex-col xl:flex-row min-h-screen font-poppins">
       {/* Left Section (Image) - Hidden on mobile/tablet, full height on desktop like revamp */}
-      <div className="hidden lg:flex lg:w-1/2 items-center justify-center">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
         <img
           src={loginImage}
           alt="login"
@@ -151,7 +151,7 @@ const UserLogin = () => {
       </div>
 
       {/* Right Section (Form) */}
-      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full lg:w-1/2">
+      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
         <div className="w-full max-w-md flex flex-col justify-center my-auto py-4">
           <h1 className="text-3xl font-extrabold mb-6 text-center text-gray-800">
             Dear Student, Welcome!

@@ -17,6 +17,10 @@ const {
   listSubmissionsForAssignment,
   gradeSubmission,
   runCode,
+  getCompilerHealth,
+  listCustomTools,
+  createCustomTool,
+  deleteCustomTool,
 } = require("../../controllers/workspaceController");
 
 const router = express.Router();
@@ -26,11 +30,17 @@ const cadMemoryUpload = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB max per CAD upload
 });
 
-// Public open-source compiler runner & CAD config
+// Public open-source compiler runner, health check & CAD config
 router.get("/config", getCadConfig);
+router.get("/health", getCompilerHealth);
 router.post("/run-code", runCode);
 
 router.use(authenticate);
+
+// Isolated custom tools per authenticated partner / instructor
+router.get("/custom-tools", listCustomTools);
+router.post("/custom-tools", createCustomTool);
+router.delete("/custom-tools/:id", deleteCustomTool);
 
 router.get("/partner/internships", getPartnerInternships);
 router.get("/partner/internships/:internshipId/applicants", getInternshipApplicants);

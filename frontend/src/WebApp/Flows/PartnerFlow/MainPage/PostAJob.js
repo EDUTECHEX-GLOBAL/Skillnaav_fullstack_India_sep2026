@@ -144,7 +144,7 @@ const CustomSelect = ({
               ? "border-red-500 focus:ring-red-400"
               : "border-gray-300 hover:border-gray-400 focus:ring-teal-500"
         } ${disabled ? "opacity-60 cursor-not-allowed bg-gray-50" : "cursor-pointer"} ${className}`}
-        style={{ marginTop: "0px" }}
+        style={{ marginTop: "0px", height: "48px", minHeight: "48px", maxHeight: "48px", boxSizing: "border-box" }}
       >
         <span
           className={`truncate pr-2 ${
@@ -805,7 +805,7 @@ const PostAJob = () => {
   const inputCls =
     "w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-teal-500";
   const locationInputCls =
-    "!mt-0 w-full h-12 box-border p-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 focus:ring-offset-white";
+    "!mt-0 w-full h-12 box-border p-3 border border-gray-300 hover:border-gray-400 rounded-lg bg-white text-gray-900 text-sm font-poppins placeholder:text-gray-400 focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500 transition-all";
 
   return (
     <div className="max-w-4xl font-poppins mx-auto px-4 py-6 sm:p-6 bg-white rounded-lg shadow-lg mt-4 sm:mt-8">
@@ -955,6 +955,14 @@ const PostAJob = () => {
                 required
                 placeholder="Start typing city"
                 className={`${locationInputCls} relative z-[15]`}
+                style={{
+                  marginTop: "0px",
+                  height: "48px",
+                  minHeight: "48px",
+                  maxHeight: "48px",
+                  padding: "12px",
+                  boxSizing: "border-box",
+                }}
               />
               {citySuggestions.length > 0 && (
                 <ul className="absolute z-[20] left-0 right-0 w-full mt-2 top-[72px] max-h-48 overflow-y-auto bg-white border border-gray-300 rounded-lg shadow-lg">

@@ -3,6 +3,7 @@ import axios from "../../../../api/axiosInstance";
 import LevelThree from "./LevelThree";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
+import CustomDatePickerHeader from "../../../../components/CustomDatePickerHeader";
 import {
   COUNTRY_OPTIONS,
   getStateList,
@@ -983,9 +984,7 @@ const ProfileForm = () => {
                     onChange={handleDateChange}
                     dateFormat="dd/MM/yyyy"
                     maxDate={new Date()}
-                    showYearDropdown
-                    showMonthDropdown
-                    dropdownMode="select"
+                    renderCustomHeader={(headerProps) => <CustomDatePickerHeader {...headerProps} />}
                     placeholderText="DD/MM/YYYY"
                     className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   />

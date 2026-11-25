@@ -26,11 +26,27 @@ import {
   getToolsForSector,
 } from "./toolCatalog";
 
-const CUSTOM_TOOLS_STORAGE_KEY = "edutechex_custom_tools_v1";
+const getStoredPartnerId = () => {
+  const direct = localStorage.getItem("partnerId") || localStorage.getItem("partner_id");
+  if (direct) return String(direct);
+  for (const key of ["partnerInfo", "userInfo", "user", "partner"]) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "null");
+      const id = parsed?._id || parsed?.id || parsed?.partnerId;
+      if (id) return String(id);
+    } catch (_) {}
+  }
+  return "";
+};
 
-const loadSavedCustomTools = () => {
+const getCustomToolsStorageKey = (partnerId) => {
+  return partnerId ? `edutechex_custom_tools_${partnerId}` : "edutechex_custom_tools_guest";
+};
+
+const loadSavedCustomTools = (partnerId) => {
   try {
-    const raw = localStorage.getItem(CUSTOM_TOOLS_STORAGE_KEY);
+    const key = getCustomToolsStorageKey(partnerId);
+    const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -132,6 +148,8 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [editingAssignmentId, setEditingAssignmentId] = useState(null);
   const [isRubricAccordionOpen, setIsRubricAccordionOpen] = useState(false);
+  const [isScoreDropdownOpen, setIsScoreDropdownOpen] = useState(false);
+  const scoreDropdownRef = useRef(null);
 
   // Student Dropdown & Roster Navigation State (for 100+ students)
   const [studentDropdownOpen, setStudentDropdownOpen] = useState(false);
@@ -144,17 +162,64 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
       if (studentDropdownRef.current && !studentDropdownRef.current.contains(e.target)) {
         setStudentDropdownOpen(false);
       }
+      if (scoreDropdownRef.current && !scoreDropdownRef.current.contains(e.target)) {
+        setIsScoreDropdownOpen(false);
+      }
     };
-    if (studentDropdownOpen) {
+    if (studentDropdownOpen || isScoreDropdownOpen) {
       document.addEventListener("mousedown", onOutsideDropdown);
     }
     return () => {
       document.removeEventListener("mousedown", onOutsideDropdown);
     };
-  }, [studentDropdownOpen]);
+  }, [studentDropdownOpen, isScoreDropdownOpen]);
 
-  // Direct Instructor Custom Tool State
-  const [customTools, setCustomTools] = useState(() => loadSavedCustomTools());
+  // Direct Instructor Custom Tool State — strictly isolated per partner
+  const [customTools, setCustomTools] = useState(() => {
+    const pid = getStoredPartnerId();
+    try {
+      const legacyRaw = localStorage.getItem("edutechex_custom_tools_v1");
+      if (legacyRaw && pid) {
+        const parsed = JSON.parse(legacyRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const scopedKey = getCustomToolsStorageKey(pid);
+          if (!localStorage.getItem(scopedKey)) {
+            localStorage.setItem(scopedKey, legacyRaw);
+          }
+        }
+        localStorage.removeItem("edutechex_custom_tools_v1");
+      }
+    } catch (_) {}
+    return loadSavedCustomTools(pid);
+  });
+
+  const fetchCustomTools = useCallback(async () => {
+    const pid = getStoredPartnerId();
+    const token = getAuthToken(role);
+    if (!token) {
+      setCustomTools(loadSavedCustomTools(pid));
+      return;
+    }
+
+    try {
+      const res = await axios.get("/api/cad/custom-tools", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data?.success && Array.isArray(res.data.tools)) {
+        setCustomTools(res.data.tools);
+        try {
+          const key = getCustomToolsStorageKey(pid);
+          localStorage.setItem(key, JSON.stringify(res.data.tools));
+        } catch (_) {}
+      }
+    } catch (err) {
+      setCustomTools(loadSavedCustomTools(pid));
+    }
+  }, [role]);
+
+  useEffect(() => {
+    fetchCustomTools();
+  }, [fetchCustomTools]);
   const [showAddCustomTool, setShowAddCustomTool] = useState(false);
   const [customToolDraft, setCustomToolDraft] = useState({
     name: "",
@@ -169,15 +234,35 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
   const [modalSectorMenuOpen, setModalSectorMenuOpen] = useState(false);
   const [showAllToolsInModal, setShowAllToolsInModal] = useState(false);
   const modalSectorRef = useRef(null);
+  const [difficultyMenuOpen, setDifficultyMenuOpen] = useState(false);
+  const difficultyRef = useRef(null);
+  const [modalInternshipMenuOpen, setModalInternshipMenuOpen] = useState(false);
+  const modalInternshipRef = useRef(null);
+  const [targetAudienceMenuOpen, setTargetAudienceMenuOpen] = useState(false);
+  const targetAudienceRef = useRef(null);
 
   useEffect(() => {
     const onOutside = (e) => {
       if (modalSectorRef.current && !modalSectorRef.current.contains(e.target)) {
         setModalSectorMenuOpen(false);
       }
+      if (difficultyRef.current && !difficultyRef.current.contains(e.target)) {
+        setDifficultyMenuOpen(false);
+      }
+      if (modalInternshipRef.current && !modalInternshipRef.current.contains(e.target)) {
+        setModalInternshipMenuOpen(false);
+      }
+      if (targetAudienceRef.current && !targetAudienceRef.current.contains(e.target)) {
+        setTargetAudienceMenuOpen(false);
+      }
     };
     const onEsc = (e) => {
-      if (e.key === "Escape") setModalSectorMenuOpen(false);
+      if (e.key === "Escape") {
+        setModalSectorMenuOpen(false);
+        setDifficultyMenuOpen(false);
+        setModalInternshipMenuOpen(false);
+        setTargetAudienceMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("keydown", onEsc);
@@ -283,7 +368,7 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
     }));
   };
 
-  const handleAddCustomTool = (e) => {
+  const handleAddCustomTool = async (e) => {
     e.preventDefault();
     const cleanName = customToolDraft.name.trim();
     const cleanUrl = customToolDraft.embedUrl.trim();
@@ -291,24 +376,48 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
       toast.warning("Please enter a tool name and valid URL.");
       return;
     }
-    const newTool = {
-      id: `custom-${Date.now()}`,
-      isCustom: true,
+
+    const partnerId = getStoredPartnerId();
+    const token = getAuthToken(role);
+
+    const payload = {
       name: cleanName,
       shortLabel: cleanName.slice(0, 24),
       category: customToolDraft.category.trim() || "Custom Lab",
       license: customToolDraft.license.trim() || "Open Source / Free",
-      mode: "iframe",
       embedUrl: cleanUrl,
-      liveMonitored: false,
       description:
         customToolDraft.description.trim() ||
         "Custom open-source or web tool added by instructor.",
     };
+
+    let newTool = {
+      id: `custom-${Date.now()}`,
+      isCustom: true,
+      mode: "iframe",
+      liveMonitored: false,
+      creatorId: partnerId,
+      ...payload,
+    };
+
+    if (token) {
+      try {
+        const res = await axios.post("/api/cad/custom-tools", payload, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.data?.success && res.data.tool) {
+          newTool = res.data.tool;
+        }
+      } catch (err) {
+        console.warn("Backend custom tool create fallback to local storage:", err?.message || err);
+      }
+    }
+
     const next = [newTool, ...customTools];
     setCustomTools(next);
     try {
-      localStorage.setItem(CUSTOM_TOOLS_STORAGE_KEY, JSON.stringify(next));
+      const key = getCustomToolsStorageKey(partnerId);
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {
       // ignore storage quota errors
     }
@@ -323,11 +432,25 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
     toast.success(`"${newTool.name}" added! Click "Share to Students" anytime to assign it.`);
   };
 
-  const handleDeleteCustomTool = (customId) => {
+  const handleDeleteCustomTool = async (customId) => {
+    const partnerId = getStoredPartnerId();
+    const token = getAuthToken(role);
+
+    if (token && !String(customId).startsWith("custom-")) {
+      try {
+        await axios.delete(`/api/cad/custom-tools/${customId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (err) {
+        console.warn("Backend custom tool delete fallback:", err?.message || err);
+      }
+    }
+
     const next = customTools.filter((t) => t.id !== customId);
     setCustomTools(next);
     try {
-      localStorage.setItem(CUSTOM_TOOLS_STORAGE_KEY, JSON.stringify(next));
+      const key = getCustomToolsStorageKey(partnerId);
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {
       // ignore
     }
@@ -1252,11 +1375,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                     </div>
 
                     {/* Overall Score Dropdown inside details panel */}
-                    <div className="shrink-0 flex items-center gap-2">
-                      <select
-                        value={totalScore}
-                        onChange={(e) => handleTotalChange(Number(e.target.value))}
-                        className={`rounded-xl border px-3 py-1 text-xs font-extrabold shadow-2xs transition cursor-pointer ${
+                    <div className="shrink-0 flex items-center gap-2 relative" ref={scoreDropdownRef}>
+                      <button
+                        type="button"
+                        onClick={() => setIsScoreDropdownOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold shadow-2xs transition cursor-pointer ${
                           totalScore >= 90
                             ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:border-emerald-400"
                             : totalScore >= 70
@@ -1267,22 +1390,63 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         }`}
                         title="Quick select overall grade score"
                       >
-                        {isCustom && (
-                          <option value={totalScore}>
-                            {totalScore} / 100 pts (Custom)
-                          </option>
-                        )}
-                        <option value={100}>100 / 100 pts (A+)</option>
-                        <option value={95}>95 / 100 pts (A)</option>
-                        <option value={90}>90 / 100 pts (A)</option>
-                        <option value={85}>85 / 100 pts (B+)</option>
-                        <option value={80}>80 / 100 pts (B)</option>
-                        <option value={75}>75 / 100 pts (B)</option>
-                        <option value={70}>70 / 100 pts (C)</option>
-                        <option value={60}>60 / 100 pts (D)</option>
-                        <option value={50}>50 / 100 pts (Pass)</option>
-                        <option value={0}>0 / 100 pts (0%)</option>
-                      </select>
+                        <span>
+                          {isCustom ? `${totalScore} / 100 pts (Custom)` : `${totalScore} / 100 pts`}
+                        </span>
+                        <ChevronDown
+                          className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
+                            isScoreDropdownOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {isScoreDropdownOpen && (
+                        <div className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-slate-200 bg-white shadow-xl py-1 max-h-56 overflow-y-auto">
+                          {isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => setIsScoreDropdownOpen(false)}
+                              className="w-full text-left px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 flex items-center justify-between transition cursor-pointer"
+                            >
+                              <span>{totalScore} / 100 pts (Custom)</span>
+                              <Check className="h-3.5 w-3.5 text-indigo-600" />
+                            </button>
+                          )}
+                          {[
+                            { score: 100, label: "100 / 100 pts (A+)" },
+                            { score: 95, label: "95 / 100 pts (A)" },
+                            { score: 90, label: "90 / 100 pts (A)" },
+                            { score: 85, label: "85 / 100 pts (B+)" },
+                            { score: 80, label: "80 / 100 pts (B)" },
+                            { score: 75, label: "75 / 100 pts (B)" },
+                            { score: 70, label: "70 / 100 pts (C)" },
+                            { score: 60, label: "60 / 100 pts (D)" },
+                            { score: 50, label: "50 / 100 pts (Pass)" },
+                            { score: 0, label: "0 / 100 pts (0%)" },
+                          ].map((preset) => {
+                            const isSelected = totalScore === preset.score && !isCustom;
+                            return (
+                              <button
+                                key={preset.score}
+                                type="button"
+                                onClick={() => {
+                                  handleTotalChange(preset.score);
+                                  setIsScoreDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                                  isSelected
+                                    ? "bg-indigo-50 text-indigo-900 font-bold"
+                                    : "text-slate-700 hover:bg-slate-50"
+                                }`}
+                              >
+                                <span>{preset.label}</span>
+                                {isSelected && <Check className="h-3.5 w-3.5 text-indigo-600" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setIsRubricAccordionOpen(false)}
@@ -1300,7 +1464,6 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       {rubricPoints.map((r, idx) => {
                         const currentScore = Number(r.points) || 0;
                         const max = Number(r.maxPoints) || 1;
-                        const scoreOptions = Array.from({ length: max + 1 }, (_, i) => max - i);
 
                         return (
                           <div
@@ -1319,23 +1482,68 @@ const getToolRubric = (toolMeta, existingRubric) => {
                                 )}
                               </div>
 
-                              <div className="shrink-0">
-                                <select
-                                  value={currentScore}
-                                  onChange={(e) => {
-                                    const val = Number(e.target.value);
+                              {/* Clean Stepper & Direct Score Input (No Giant Overspilling Dropdowns) */}
+                              <div className="shrink-0 flex items-center rounded-xl border border-slate-300 bg-slate-50/70 p-0.5 shadow-2xs hover:border-indigo-400 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100 transition">
+                                <button
+                                  type="button"
+                                  aria-label="Decrease score"
+                                  onClick={() => {
+                                    const nextVal = Math.max(0, currentScore - 1);
                                     setRubricPoints((prev) =>
-                                      prev.map((item, i) => (i === idx ? { ...item, points: val } : item))
+                                      prev.map((item, i) => (i === idx ? { ...item, points: nextVal } : item))
                                     );
                                   }}
-                                  className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 shadow-2xs hover:border-indigo-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition cursor-pointer text-center"
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/80 hover:text-slate-800 active:scale-95 text-xs font-bold transition select-none cursor-pointer"
                                 >
-                                  {scoreOptions.map((score) => (
-                                    <option key={score} value={score}>
-                                      {score} / {max} pts
-                                    </option>
-                                  ))}
-                                </select>
+                                  −
+                                </button>
+
+                                <div className="flex items-center px-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={max}
+                                    value={currentScore}
+                                    onChange={(e) => {
+                                      const raw = e.target.value === "" ? 0 : Number(e.target.value);
+                                      const num = Math.min(max, Math.max(0, isNaN(raw) ? 0 : raw));
+                                      setRubricPoints((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, points: num } : item))
+                                      );
+                                    }}
+                                    className="input-reset w-8 text-center text-xs font-extrabold text-slate-800 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    style={{
+                                      marginTop: 0,
+                                      marginBottom: 0,
+                                      height: "26px",
+                                      width: "32px",
+                                      padding: 0,
+                                      border: "none",
+                                      outline: "none",
+                                      background: "transparent",
+                                      textAlign: "center",
+                                      boxShadow: "none",
+                                      boxSizing: "border-box",
+                                    }}
+                                  />
+                                  <span className="text-[11px] font-bold text-slate-400 select-none whitespace-nowrap shrink-0">
+                                    / {max} pts
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  aria-label="Increase score"
+                                  onClick={() => {
+                                    const nextVal = Math.min(max, currentScore + 1);
+                                    setRubricPoints((prev) =>
+                                      prev.map((item, i) => (i === idx ? { ...item, points: nextVal } : item))
+                                    );
+                                  }}
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/80 hover:text-slate-800 active:scale-95 text-xs font-bold transition select-none cursor-pointer"
+                                >
+                                  +
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -2008,26 +2216,73 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         No internships posted in this sector yet
                       </div>
                     ) : (
-                      <select
-                        value={form.internshipId}
-                        onChange={(e) => {
-                          const picked = sectorInternships.find((i) => i._id === e.target.value);
-                          setForm((prev) => ({
-                            ...prev,
-                            targetScope: "internship",
-                            internshipId: e.target.value,
-                            internshipTitle: picked?.jobTitle || "",
-                            targetStudentIds: [],
-                          }));
-                        }}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                      >
-                        {sectorInternships.map((item) => (
-                          <option key={item._id} value={item._id}>
-                            {item.jobTitle} ({item.internshipMode || "ONLINE"} · {item.totalApplicants || 0} applicants)
-                          </option>
-                        ))}
-                      </select>
+                      <div ref={modalInternshipRef} className="relative w-full">
+                        <button
+                          type="button"
+                          aria-haspopup="listbox"
+                          aria-expanded={modalInternshipMenuOpen}
+                          onClick={() => setModalInternshipMenuOpen((prev) => !prev)}
+                          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 shadow-sm hover:border-indigo-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                        >
+                          <span className="truncate">
+                            {(() => {
+                              const picked = sectorInternships.find((i) => i._id === form.internshipId);
+                              return picked
+                                ? `${picked.jobTitle} (${picked.internshipMode || "ONLINE"} · ${picked.totalApplicants || 0} applicants)`
+                                : "-- Choose Internship --";
+                            })()}
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
+                              modalInternshipMenuOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {modalInternshipMenuOpen && (
+                          <div
+                            role="listbox"
+                            aria-label="Select Internship"
+                            className="absolute left-0 right-0 top-full z-40 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                          >
+                            {sectorInternships.map((item) => {
+                              const isSelected = form.internshipId === item._id;
+                              return (
+                                <button
+                                  key={item._id}
+                                  type="button"
+                                  onClick={() => {
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      targetScope: "internship",
+                                      internshipId: item._id,
+                                      internshipTitle: item.jobTitle || "",
+                                      targetStudentIds: [],
+                                    }));
+                                    setModalInternshipMenuOpen(false);
+                                  }}
+                                  className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                                    isSelected
+                                      ? "bg-indigo-600 font-semibold text-white"
+                                      : "text-slate-700 hover:bg-indigo-50/70"
+                                  }`}
+                                >
+                                  <span className="truncate">{item.jobTitle}</span>
+                                  <span
+                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                      isSelected
+                                        ? "bg-white/20 text-white"
+                                        : "bg-slate-100 text-slate-600"
+                                    }`}
+                                  >
+                                    {item.internshipMode || "ONLINE"} · {item.totalApplicants || 0}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -2161,17 +2416,70 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 />
               </div>
 
-              <div>
+              <div ref={difficultyRef} className="relative">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Difficulty</label>
-                <select
-                  value={form.difficulty}
-                  onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={difficultyMenuOpen}
+                  onClick={() => setDifficultyMenuOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 shadow-2xs hover:border-indigo-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                 >
-                  <option value="Beginner">Beginner</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Advanced">Advanced</option>
-                </select>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-block h-2 w-2 rounded-full ${
+                        form.difficulty === "Beginner"
+                          ? "bg-emerald-500"
+                          : form.difficulty === "Intermediate"
+                          ? "bg-indigo-500"
+                          : "bg-rose-500"
+                      }`}
+                    />
+                    <span>{form.difficulty || "Beginner"}</span>
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                      difficultyMenuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {difficultyMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Select Difficulty"
+                    className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 w-full overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                  >
+                    {[
+                      { level: "Beginner", dotColor: "bg-emerald-500" },
+                      { level: "Intermediate", dotColor: "bg-indigo-500" },
+                      { level: "Advanced", dotColor: "bg-rose-500" },
+                    ].map((item) => {
+                      const isSelected = (form.difficulty || "Beginner") === item.level;
+                      return (
+                        <button
+                          key={item.level}
+                          type="button"
+                          onClick={() => {
+                            setForm((prev) => ({ ...prev, difficulty: item.level }));
+                            setDifficultyMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                            isSelected
+                              ? "bg-indigo-50 font-semibold text-indigo-700"
+                              : "text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`h-2 w-2 rounded-full ${item.dotColor}`} />
+                            <span>{item.level}</span>
+                          </div>
+                          {isSelected && <Check className="h-3.5 w-3.5 text-indigo-600" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -2359,17 +2667,62 @@ const getToolRubric = (toolMeta, existingRubric) => {
                   <div className="text-xs font-bold text-indigo-950">
                     Which Applicants Receive Tool ({form.internshipTitle || "Selected Internship"})
                   </div>
-                  <select
-                    value={form.targetAudience}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, targetAudience: e.target.value }))
-                    }
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                  >
-                    <option value="all-applicants">All Applicants (Applied + Accepted)</option>
-                    <option value="shortlisted-accepted">Shortlisted / Accepted Only</option>
-                    <option value="specific-students">Pick Specific Applied Students</option>
-                  </select>
+                  <div ref={targetAudienceRef} className="relative">
+                    <button
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={targetAudienceMenuOpen}
+                      onClick={() => setTargetAudienceMenuOpen((prev) => !prev)}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-800 shadow-2xs hover:border-indigo-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                    >
+                      <span>
+                        {form.targetAudience === "shortlisted-accepted"
+                          ? "Shortlisted / Accepted Only"
+                          : form.targetAudience === "specific-students"
+                          ? "Pick Specific Applied Students"
+                          : "All Applicants (Applied + Accepted)"}
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                          targetAudienceMenuOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {targetAudienceMenuOpen && (
+                      <div
+                        role="listbox"
+                        aria-label="Target Audience"
+                        className="absolute right-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                      >
+                        {[
+                          { key: "all-applicants", label: "All Applicants (Applied + Accepted)" },
+                          { key: "shortlisted-accepted", label: "Shortlisted / Accepted Only" },
+                          { key: "specific-students", label: "Pick Specific Applied Students" },
+                        ].map((opt) => {
+                          const isSelected = form.targetAudience === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({ ...prev, targetAudience: opt.key }));
+                                setTargetAudienceMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                                isSelected
+                                  ? "bg-indigo-50 font-semibold text-indigo-700"
+                                  : "text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {isSelected && <Check className="h-3.5 w-3.5 text-indigo-600" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {form.targetAudience === "specific-students" && (

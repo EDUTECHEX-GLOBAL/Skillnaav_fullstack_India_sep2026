@@ -6,6 +6,7 @@ import axios from "../../../../api/axiosInstance";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/solid";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
+import CustomDatePickerHeader from "../../../../components/CustomDatePickerHeader";
 import loginImage from "../../../../assets-webapp/login-image-edutechex.png";
 import { GoogleLogin } from "@react-oauth/google";
 import { useGoogleButtonWidth } from "../../../../hooks/useGoogleButtonWidth";
@@ -1076,7 +1077,16 @@ const UnifiedUserRegistration = () => {
             {/* Date of Birth */}
             <div>
               <label htmlFor="dob" className="block text-sm font-medium text-gray-700">Date of Birth *</label>
-              <DatePicker selected={formData.dob} onChange={handleDateChange} dateFormat="dd/MM/yyyy" maxDate={new Date()} showYearDropdown showMonthDropdown dropdownMode="select" placeholderText="DD/MM/YYYY" className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-purple-500 focus:border-purple-500" required />
+              <DatePicker
+                selected={formData.dob}
+                onChange={handleDateChange}
+                dateFormat="dd/MM/yyyy"
+                maxDate={new Date()}
+                renderCustomHeader={(headerProps) => <CustomDatePickerHeader {...headerProps} />}
+                placeholderText="DD/MM/YYYY"
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-purple-500 focus:border-purple-500"
+                required
+              />
             </div>
 
             {/* LOCATION */}
@@ -1331,7 +1341,7 @@ const UnifiedUserRegistration = () => {
 
       {/* Side Image (only visible on step 1/1.5) - Hidden on mobile/tablet, full height on desktop like revamp */}
       {(currentStep === 1 || currentStep === 1.5) && (
-        <div className="hidden lg:flex lg:w-1/2 items-center justify-center">
+        <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
           <img
             src={loginImage}
             alt="Edutechex Registration Illustration"
@@ -1340,7 +1350,7 @@ const UnifiedUserRegistration = () => {
         </div>
       )}
 
-      <div className={`flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full ${(currentStep === 1 || currentStep === 1.5) ? 'lg:w-1/2' : ''} bg-white mx-auto`}>
+      <div className={`flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full ${(currentStep === 1 || currentStep === 1.5) ? 'xl:w-1/2' : ''} bg-white flex-1 min-h-screen mx-auto`}>
         <div className={`w-full max-w-md ${(currentStep !== 1 && currentStep !== 1.5) ? 'lg:max-w-2xl' : ''} flex flex-col justify-center my-auto py-4`}>
 
           {errorMessage && (

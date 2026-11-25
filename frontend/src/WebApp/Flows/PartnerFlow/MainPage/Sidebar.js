@@ -1,6 +1,6 @@
 //File: Sidebar.js
 
-import React from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faUser,
@@ -120,7 +120,92 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
     });
   };
 
-  const [showLogoutModal, setShowLogoutModal] = React.useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+  const [partnerUsage, setPartnerUsage] = useState(() => {
+    try {
+      const stored =
+        JSON.parse(localStorage.getItem("partnerInfo")) ||
+        JSON.parse(localStorage.getItem("userInfo")) ||
+        {};
+      return {
+        isPremium: Boolean(stored?.isPremium),
+        planType: stored?.planType || "Freemium",
+        activeCount: typeof stored?.activeInternshipsCount === "number" ? stored.activeInternshipsCount : 0,
+        maxFree: stored?.maxFreeInternships || 2,
+        loaded: false,
+      };
+    } catch {
+      return { isPremium: false, planType: "Freemium", activeCount: 0, maxFree: 2, loaded: false };
+    }
+  });
+
+  const fetchPartnerUsage = useCallback(async () => {
+    try {
+      const token =
+        localStorage.getItem("token") ||
+        localStorage.getItem("partnerToken") ||
+        parseStorageJson("userInfo")?.token;
+
+      if (!token) return;
+
+      const { data } = await axios.get("/api/partners/profile", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const resp = data?.user ? data.user : data;
+      if (!resp) return;
+
+      let activeCount = resp.activeInternshipsCount;
+
+      if (typeof activeCount !== "number" && resp._id) {
+        try {
+          const countRes = await axios.get(`/api/internships/partner/${resp._id}?limit=1`);
+          activeCount = typeof countRes.data?.total === "number" ? countRes.data.total : 0;
+        } catch (_) {}
+      }
+
+      const updated = {
+        isPremium: Boolean(resp.isPremium),
+        planType: resp.planType || "Freemium",
+        activeCount: typeof activeCount === "number" ? activeCount : 0,
+        maxFree: resp.maxFreeInternships || 2,
+        loaded: true,
+      };
+
+      setPartnerUsage(updated);
+
+      const currentStored = parseStorageJson("partnerInfo") || parseStorageJson("userInfo") || {};
+      localStorage.setItem(
+        "partnerInfo",
+        JSON.stringify({ ...currentStored, ...resp, activeInternshipsCount: activeCount })
+      );
+    } catch (err) {
+      console.warn("Could not fetch partner usage in sidebar:", err?.message || err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPartnerUsage();
+
+    const onFocus = () => fetchPartnerUsage();
+    const onStorage = (e) => {
+      if (e.key === "partnerInfo" || e.key === "userInfo") {
+        fetchPartnerUsage();
+      }
+    };
+    const onPartnerUpdated = () => fetchPartnerUsage();
+
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("partnerUpdated", onPartnerUpdated);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("partnerUpdated", onPartnerUpdated);
+    };
+  }, [fetchPartnerUsage]);
 
   const handleTabClick = (tab) => {
     if (tab === "logout") {
@@ -281,26 +366,84 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
             </ul>
           </div>
 
-          {/* Pinned bottom: Upgrade to Premium card (never scrolls, never overlaps) */}
+          {/* Pinned bottom: Upgrade to Premium / Active Plan card (never scrolls, never overlaps) */}
           {(isDesktopOpen || isOpen) && (
             <div className="p-3 shrink-0 border-t border-teal-100 bg-white">
-              <div className="p-3.5 bg-teal-50 rounded-xl border border-teal-200 shadow-sm">
-                <h3 className="text-teal-700 text-xs font-bold uppercase tracking-wider">
-                  UPGRADE TO PREMIUM
-                </h3>
-                <p className="text-xs font-semibold text-teal-700 mt-1 leading-snug">
-                  Your team has used 80% of your available space. Need more?
-                </p>
-                <button
-                  onClick={() => {
-                    handleTabClick("upgrade");
-                    if (onClose) onClose();
-                  }}
-                  className="mt-3 w-full bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition shadow-sm cursor-pointer text-center"
-                >
-                  Upgrade Plan
-                </button>
-              </div>
+              {partnerUsage.isPremium || (partnerUsage.planType && partnerUsage.planType !== "Freemium") ? (
+                <div className="p-3.5 bg-teal-50 rounded-xl border border-teal-200 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-teal-700 text-xs font-bold uppercase tracking-wider">
+                      {partnerUsage.planType || "PREMIUM PLAN"}
+                    </h3>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-200/80 text-teal-800">
+                      Active
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-teal-800 mt-1">
+                    Unlimited internship postings unlocked.
+                  </p>
+                  <button
+                    onClick={() => {
+                      handleTabClick("upgrade");
+                      if (onClose) onClose();
+                    }}
+                    className="mt-3 w-full bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition shadow-sm cursor-pointer text-center"
+                  >
+                    Manage Plan
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3.5 bg-teal-50 rounded-xl border border-teal-200 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-teal-700 text-xs font-bold uppercase tracking-wider">
+                      UPGRADE TO PREMIUM
+                    </h3>
+                    <span className="text-[11px] font-bold text-teal-700">
+                      {partnerUsage.activeCount}/{partnerUsage.maxFree} Used
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-medium text-teal-800 mt-1">
+                    {partnerUsage.activeCount >= partnerUsage.maxFree
+                      ? "Limit reached. Upgrade for unlimited posts."
+                      : "Upgrade to post unlimited internships."}
+                  </p>
+
+                  {/* Dynamic Progress Bar */}
+                  <div className="mt-2.5 w-full bg-teal-200/60 rounded-full h-1.5 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        partnerUsage.activeCount >= partnerUsage.maxFree
+                          ? "bg-rose-500"
+                          : partnerUsage.activeCount > 0
+                            ? "bg-teal-600"
+                            : "bg-teal-300"
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            Math.round(
+                              (partnerUsage.activeCount / partnerUsage.maxFree) * 100
+                            )
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      handleTabClick("upgrade");
+                      if (onClose) onClose();
+                    }}
+                    className="mt-3 w-full bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition shadow-sm cursor-pointer text-center"
+                  >
+                    Upgrade Plan
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

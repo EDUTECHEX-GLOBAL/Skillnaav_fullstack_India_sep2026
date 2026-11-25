@@ -532,15 +532,16 @@ Summarize today's build, calculations, or testing goals.
   },
   {
     id: "wokwi-sim",
-    name: "Wokwi Arduino / ESP32 Simulator",
-    shortLabel: "Wokwi Embedded",
+    name: "CircuitVerse Digital & Microcontroller Lab",
+    shortLabel: "CircuitVerse",
     category: "Electronics & Circuits",
-    license: "Free Browser Embedded Lab",
+    license: "GPL-3.0 (100% Free Open-Source)",
     mode: "iframe",
-    embedUrl: "https://wokwi.com/projects/new/arduino-uno",
+    embedUrl: "https://circuitverse.org/simulator",
+    upstreamUrl: "https://github.com/CircuitVerse/CircuitVerse",
     liveMonitored: false,
     description:
-      "Simulate Arduino, ESP32, STM32, LEDs, and sensors in C++/MicroPython right inside your browser.",
+      "Open-source online digital circuit simulator and logic designer. 100% free open-source alternative to proprietary circuit suites.",
   },
   {
     id: "jupyter-lite",
@@ -568,15 +569,16 @@ Summarize today's build, calculations, or testing goals.
   },
   {
     id: "openscad-wasm",
-    name: "OpenSCAD Playground (WASM)",
-    shortLabel: "OpenSCAD WASM",
+    name: "OpenJSCAD Scripted 3D Studio (WASM)",
+    shortLabel: "OpenJSCAD Web",
     category: "Scripted 3D CAD",
-    license: "GPL-2.0",
+    license: "MIT (100% Permissive Open-Source)",
     mode: "iframe",
-    embedUrl: "https://ochafik.com/openscad2/",
+    embedUrl: "https://openjscad.xyz/",
+    upstreamUrl: "https://github.com/jscad/OpenJSCAD.org",
     liveMonitored: false,
     description:
-      "Parametric code-driven 3D CAD modeling using OpenSCAD (.scad) directly in the browser.",
+      "Official open-source programmatic 3D CAD modeling suite powered by OpenJSCAD WebAssembly and Three.js.",
   },
   {
     id: "solvespace-web",

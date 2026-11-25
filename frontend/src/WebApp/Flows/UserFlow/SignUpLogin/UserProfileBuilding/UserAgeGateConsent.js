@@ -10,6 +10,90 @@ const UNDER18_CONSENT_POINTS = [
   "You understand you can request account deletion or withdraw consent at any time by contacting support (access may be removed if consent is withdrawn).",
 ];
 
+const RELATIONSHIP_OPTIONS = [
+  { value: "Parent", label: "Parent" },
+  { value: "Guardian", label: "Guardian" },
+  { value: "Other", label: "Other" },
+];
+
+const ConsentSelect = ({
+  value,
+  onChange,
+  options = RELATIONSHIP_OPTIONS,
+  placeholder = "Select Relationship",
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const selectRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (selectRef.current && !selectRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen]);
+
+  const selectedOpt = options.find((opt) => String(opt.value) === String(value ?? ""));
+  const displayLabel = selectedOpt ? selectedOpt.label : placeholder;
+
+  return (
+    <div className="relative w-full min-w-0" ref={selectRef}>
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={`mt-1 w-full min-w-0 max-w-full px-3 py-2 text-left bg-white border rounded-md shadow-sm flex items-center justify-between gap-2 transition-all cursor-pointer box-border ${
+          isOpen ? "border-purple-500 ring-2 ring-purple-200" : "border-gray-300 hover:border-gray-400"
+        }`}
+      >
+        <span className="truncate text-sm block min-w-0 flex-1 text-gray-900">
+          {displayLabel}
+        </span>
+        <svg
+          className={`w-4 h-4 text-gray-500 transition-transform duration-200 flex-shrink-0 ${
+            isOpen ? "rotate-180" : ""
+          }`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 right-0 top-full mt-1 w-full max-w-full bg-white border border-gray-200 rounded-md shadow-lg z-50 max-h-56 overflow-y-auto overflow-x-hidden py-1 box-border">
+          {options.map((opt) => {
+            const isSelected = String(opt.value) === String(value ?? "");
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setIsOpen(false);
+                }}
+                className={`w-full min-w-0 max-w-full text-left px-3 py-2 text-sm transition-colors cursor-pointer truncate block box-border ${
+                  isSelected
+                    ? "bg-purple-100 text-purple-900 font-medium"
+                    : "text-gray-700 hover:bg-purple-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT", onClose, userEmail = "" }) => {
   const isReverify = mode === "REVERIFY_OVER18";
 
@@ -436,15 +520,12 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700">Relationship *</label>
-                <select
+                <ConsentSelect
                   value={guardianRelationship}
-                  onChange={(e) => setGuardianRelationship(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 border rounded-md border-gray-300 bg-white"
-                >
-                  <option value="Parent">Parent</option>
-                  <option value="Guardian">Guardian</option>
-                  <option value="Other">Other</option>
-                </select>
+                  onChange={(val) => setGuardianRelationship(val)}
+                  options={RELATIONSHIP_OPTIONS}
+                  placeholder="Select Relationship"
+                />
               </div>
               <div className="rounded-xl border border-purple-200 bg-purple-50 p-3 sm:p-4">
                 <p className="text-xs sm:text-sm font-semibold text-purple-900">What you're consenting to</p>

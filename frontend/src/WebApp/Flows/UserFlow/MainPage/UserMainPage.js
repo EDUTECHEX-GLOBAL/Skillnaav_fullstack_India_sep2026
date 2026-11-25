@@ -106,6 +106,7 @@ const UserMainPageContent = () => {
         const existingUserInfo = JSON.parse(localStorage.getItem("studentInfo") || localStorage.getItem("userInfo") || "{}");
         const updatedUserInfo = { ...existingUserInfo, ...profileRes.data };
         localStorage.setItem("studentInfo", JSON.stringify(updatedUserInfo));
+        localStorage.setItem("userInfo", JSON.stringify(updatedUserInfo));
         window.dispatchEvent(new Event("userInfoUpdated"));
 
         const isSchoolAdminStudent = !!(
@@ -143,7 +144,7 @@ const UserMainPageContent = () => {
   }, [navigate]);
 
   useEffect(() => {
-    if (!userInfo || userInfo.isPremium || userInfo.isB2B || userInfo.schoolAdmin || popupDismissed) return;
+    if (!userInfo || userInfo.isPremium || (userInfo.planType && userInfo.planType !== "Free") || userInfo.isB2B || userInfo.schoolAdmin || popupDismissed) return;
     const initialDelay = setTimeout(() => {
       setShowUpgradePopup(true);
       popupTimerRef.current = setTimeout(() => setShowUpgradePopup(false), 10000);

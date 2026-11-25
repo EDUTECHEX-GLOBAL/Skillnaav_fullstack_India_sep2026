@@ -106,13 +106,18 @@ const Home = () => {
 
   // ─── Effects ─────────────────────────────────────────────────────────────
   useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) return;
     const link = document.createElement("link");
     link.rel = "preload";
     link.as = "image";
     link.href = "/Home-Image-Edutechex.png";
     link.setAttribute("fetchpriority", "high");
     document.head.appendChild(link);
-    return () => document.head.removeChild(link);
+    return () => {
+      try {
+        document.head.removeChild(link);
+      } catch (e) {}
+    };
   }, []);
 
   useEffect(() => {
@@ -267,8 +272,8 @@ const Home = () => {
       ) : (
         // ── List view ────────────────────────────────────────────────────
         <>
-          {/* Header Banner */}
-          <div className="relative w-full rounded-none overflow-hidden shadow-sm bg-white mb-6 border border-gray-200 flex items-center justify-center">
+          {/* Header Banner - hidden on mobile viewports (< 768px) */}
+          <div className="hidden md:flex relative w-full rounded-none overflow-hidden shadow-sm bg-white mb-6 border border-gray-200 items-center justify-center">
             <img
               src={Homeimage}
               alt="Finding Your Dream Job Now Made Easier With Edutechex"

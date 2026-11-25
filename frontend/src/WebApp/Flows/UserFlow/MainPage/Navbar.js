@@ -49,7 +49,12 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
     if (!storedUserInfo?._id) return;
 
     setUserInfo(storedUserInfo);
-    setPlanType(storedUserInfo.planType || "Free");
+    const activePlan = storedUserInfo.planType && storedUserInfo.planType !== "Free"
+      ? storedUserInfo.planType
+      : storedUserInfo.isPremium
+      ? "Premium Basic"
+      : "Free";
+    setPlanType(activePlan);
   };
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faHome,
@@ -30,6 +30,46 @@ const Sidebar = ({ isMobile, isOpen, onClose, isDesktopOpen = true }) => {
   const navigate = useNavigate();
   const { openFeedback } = useFeedback();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+  const [userPlan, setUserPlan] = useState(() => {
+    try {
+      const stored =
+        JSON.parse(localStorage.getItem("studentInfo")) ||
+        JSON.parse(localStorage.getItem("userInfo")) ||
+        {};
+      return {
+        isPremium: Boolean(stored.isPremium),
+        planType: stored.planType || "Free",
+      };
+    } catch {
+      return { isPremium: false, planType: "Free" };
+    }
+  });
+
+  useEffect(() => {
+    const syncPlan = () => {
+      try {
+        const stored =
+          JSON.parse(localStorage.getItem("studentInfo")) ||
+          JSON.parse(localStorage.getItem("userInfo")) ||
+          {};
+        setUserPlan({
+          isPremium: Boolean(stored.isPremium),
+          planType: stored.planType || "Free",
+        });
+      } catch {
+        setUserPlan({ isPremium: false, planType: "Free" });
+      }
+    };
+
+    syncPlan();
+    window.addEventListener("userInfoUpdated", syncPlan);
+    window.addEventListener("storage", syncPlan);
+    return () => {
+      window.removeEventListener("userInfoUpdated", syncPlan);
+      window.removeEventListener("storage", syncPlan);
+    };
+  }, []);
 
     const topSectors = [
     { id: "advanced-ai", name: "AI & Autonomous" },
@@ -302,23 +342,45 @@ const Sidebar = ({ isMobile, isOpen, onClose, isDesktopOpen = true }) => {
             </div>
           </div>
 
-          {/* Pinned bottom: Image 2 Upgrade to Premium card (never scrolls, never overlaps) */}
+          {/* Pinned bottom: Upgrade to Premium / Active Plan card (never scrolls, never overlaps) */}
           {(isDesktopOpen || isMobile) && (
             <div className="p-3.5 shrink-0 border-t border-purple-100 bg-white">
-              <div className="bg-[#FAF2FE] rounded-2xl p-4 border border-[#EEDBFA] shadow-sm">
-                <h3 className="text-[#7520A9] text-xs font-bold uppercase tracking-wider">
-                  UPGRADE TO PREMIUM
-                </h3>
-                <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-                  Apply to more jobs and unlock premium benefits!
-                </p>
-                <button
-                  onClick={() => handleTabClick("premium")}
-                  className="mt-3.5 w-full bg-[#7520A9] hover:bg-purple-800 active:scale-95 text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition shadow-sm cursor-pointer text-center"
-                >
-                  Upgrade Now
-                </button>
-              </div>
+              {userPlan.isPremium || (userPlan.planType && userPlan.planType !== "Free" && userPlan.planType !== "Freemium") ? (
+                <div className="bg-[#FAF2FE] rounded-2xl p-4 border border-[#EEDBFA] shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[#7520A9] text-xs font-bold uppercase tracking-wider">
+                      {userPlan.planType && userPlan.planType !== "Free" ? userPlan.planType : "PREMIUM PLAN"}
+                    </h3>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-200 text-purple-900">
+                      Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-600 mt-1.5 leading-relaxed">
+                    Premium benefits and active internship tools unlocked!
+                  </p>
+                  <button
+                    onClick={() => handleTabClick("premium")}
+                    className="mt-3.5 w-full bg-[#7520A9] hover:bg-purple-800 active:scale-95 text-white text-sm font-semibold py-2 px-4 rounded-xl transition shadow-sm cursor-pointer text-center"
+                  >
+                    Manage Plan
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-[#FAF2FE] rounded-2xl p-4 border border-[#EEDBFA] shadow-sm">
+                  <h3 className="text-[#7520A9] text-xs font-bold uppercase tracking-wider">
+                    UPGRADE TO PREMIUM
+                  </h3>
+                  <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+                    Apply to more jobs and unlock premium benefits!
+                  </p>
+                  <button
+                    onClick={() => handleTabClick("premium")}
+                    className="mt-3.5 w-full bg-[#7520A9] hover:bg-purple-800 active:scale-95 text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition shadow-sm cursor-pointer text-center"
+                  >
+                    Upgrade Now
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

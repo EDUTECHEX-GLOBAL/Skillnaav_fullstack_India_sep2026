@@ -9,6 +9,7 @@ const PartnerEmailVerification = require("../models/webapp-models/partnerVerific
 const { OAuth2Client } = require("google-auth-library"); // 🔥 NEW: Google OAuth client
 const Userwebapp = require("../models/webapp-models/userModel");
 const SchoolAdmin = require("../models/webapp-models/schoolAdmin/SchoolAdminModel");
+const InternshipPosting = require("../models/webapp-models/internshipPostModel");
 
 // 🔥 NEW: Initialize Google OAuth client (same Client ID used in the frontend)
 const googleClient = new OAuth2Client(process.env.GOOGLE_SIGNUP_CLIENT_ID);
@@ -495,6 +496,11 @@ const getPartnerProfile = asyncHandler(async (req, res) => {
     throw new Error("Partner not found.");
   }
 
+  const activeInternshipsCount = await InternshipPosting.countDocuments({
+    partnerId: partner._id,
+    deleted: false,
+  });
+
   const profileData = {
     _id: partner._id,
     name: partner.name,
@@ -504,10 +510,12 @@ const getPartnerProfile = asyncHandler(async (req, res) => {
     profileImage: partner.profileImage,
     logoUrl: partner.logoUrl,
     adminApproved: partner.adminApproved,
-    isPremium: partner.isPremium,
-    planType: partner.planType,
+    isPremium: Boolean(partner.isPremium),
+    planType: partner.planType || "Freemium",
     premiumExpiration: partner.premiumExpiration,
     active: partner.active,
+    activeInternshipsCount,
+    maxFreeInternships: 2,
   };
 
   res.json(profileData);

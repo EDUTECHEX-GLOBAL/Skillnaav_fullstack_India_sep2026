@@ -1,6 +1,8 @@
 // FILE: src/components/InternshipScheduleViewer.jsx
 import React, { useEffect, useRef, useState } from "react";
-import axios from "../../../../api/axiosInstance";import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import axios from "../../../../api/axiosInstance";
+import jsPDF from "jspdf";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
     faCalendarAlt,
     faMapMarkerAlt,
@@ -36,33 +38,120 @@ export default function InternshipScheduleViewer({
             return;
         }
 
+        const sanitizePdfText = (t) => {
+            if (!t) return "";
+            return String(t)
+                .replace(/[\u2018\u2019]/g, "'")
+                .replace(/[\u201C\u201D]/g, '"')
+                .replace(/[\u2013\u2014]/g, "-")
+                .replace(/[\u2026]/g, "...");
+        };
+
         const dateStr = summary.date || 'Scheduled-Date';
-        const doc = 
-`================================================================================
-                    INTERNSHIP DAILY SECTION SUMMARY
-================================================================================
-Date        : ${dateStr}
-Instructor  : ${summary.instructor || 'N/A'}
+        const instructor = summary.instructor || '—';
+        const cleanSummary = sanitizePdfText(text);
 
---------------------------------------------------------------------------------
-SECTION SUMMARY:
---------------------------------------------------------------------------------
-${text}
+        try {
+            const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+            const pageWidth = 210;
+            const pageHeight = 297;
+            const margin = 16;
+            const contentWidth = pageWidth - margin * 2;
+            let y = margin;
 
-================================================================================
-Generated on: ${new Date().toLocaleString()}
-Edutechex Partner Portal
-================================================================================
-`;
-        const blob = new Blob([doc], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Section_Summary_${dateStr}.txt`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+            // Header Banner
+            doc.setFillColor(79, 70, 229);
+            doc.roundedRect(margin, y, contentWidth, 24, 3, 3, "F");
+
+            doc.setTextColor(255, 255, 255);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(14);
+            doc.text("INTERNSHIP DAILY SECTION SUMMARY", margin + 8, y + 10);
+
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(9.5);
+            doc.setTextColor(224, 231, 255);
+            doc.text("EduTechEx Partner and Student Workspace Portal", margin + 8, y + 17);
+            y += 30;
+
+            // Meta Info Container Card
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.4);
+            doc.roundedRect(margin, y, contentWidth, 22, 2, 2, "FD");
+
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(9);
+            doc.setTextColor(71, 85, 105);
+            doc.text("Date:", margin + 6, y + 9);
+            doc.setFont("helvetica", "normal");
+            doc.setTextColor(15, 23, 42);
+            doc.text(sanitizePdfText(dateStr), margin + 26, y + 9);
+
+            doc.setFont("helvetica", "bold");
+            doc.setTextColor(71, 85, 105);
+            doc.text("Instructor:", margin + 6, y + 16);
+            doc.setFont("helvetica", "normal");
+            doc.setTextColor(15, 23, 42);
+            doc.text(sanitizePdfText(instructor), margin + 26, y + 16);
+
+            if (summary.timing && summary.timing.trim() !== "-") {
+                doc.setFont("helvetica", "bold");
+                doc.setTextColor(71, 85, 105);
+                doc.text("Timing:", margin + 105, y + 9);
+                doc.setFont("helvetica", "normal");
+                doc.setTextColor(15, 23, 42);
+                doc.text(sanitizePdfText(summary.timing), margin + 124, y + 9);
+            }
+
+            y += 28;
+
+            // Section Summary Label
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(11);
+            doc.setTextColor(30, 27, 75);
+            doc.text("Section Summary", margin, y);
+            y += 3;
+
+            doc.setDrawColor(99, 102, 241);
+            doc.setLineWidth(0.8);
+            doc.line(margin, y, margin + 35, y);
+
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.3);
+            doc.line(margin + 35, y, margin + contentWidth, y);
+            y += 6;
+
+            // Summary Body Card
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(10);
+            doc.setTextColor(51, 65, 85);
+
+            const splitSummary = doc.splitTextToSize(cleanSummary, contentWidth - 12);
+            const summaryHeight = splitSummary.length * 5.2;
+            const boxHeight = Math.max(26, summaryHeight + 10);
+
+            doc.setFillColor(255, 255, 255);
+            doc.setDrawColor(203, 213, 225);
+            doc.setLineWidth(0.4);
+            doc.roundedRect(margin, y, contentWidth, boxHeight, 2, 2, "FD");
+
+            doc.text(splitSummary, margin + 6, y + 8);
+            y += boxHeight + 14;
+
+            // Footer
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(8.5);
+            doc.setTextColor(148, 163, 184);
+            doc.text(`Generated on: ${new Date().toLocaleString()} | EduTechEx Platform`, margin, pageHeight - margin);
+
+            // Save PDF
+            const safeDate = dateStr.replace(/[^a-zA-Z0-9-_]/g, "_");
+            doc.save(`Section_Summary_${safeDate}.pdf`);
+        } catch (err) {
+            console.error("PDF generation failed:", err);
+            alert("Could not generate PDF. Please try again.");
+        }
     };
 
     const [activeBatchTab, setActiveBatchTab] = useState('');
@@ -321,6 +410,8 @@ Edutechex Partner Portal
                                                             setSelectedSummary({
                                                                 sectionSummary: summaryText,
                                                                 instructor: session.instructor || "",
+                                                                date: isValid(sessionDate) ? format(sessionDate, "MMM d, yyyy") : (session.date || ""),
+                                                                timing: `${session.startTime || ""} - ${session.endTime || ""}`,
                                                             })
                                                         }
                                                         className="text-indigo-600 hover:underline text-xs font-medium block mx-auto"

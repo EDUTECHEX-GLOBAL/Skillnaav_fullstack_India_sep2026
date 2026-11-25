@@ -225,14 +225,6 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
           </button>
           <button
             type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : isSandboxMode ? "Save (Assigned Only)" : "Save Snapshot"}
-          </button>
-          <button
-            type="button"
             disabled={submitting}
             onClick={handleSubmit}
             className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"

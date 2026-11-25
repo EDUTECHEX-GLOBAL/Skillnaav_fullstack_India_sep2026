@@ -204,7 +204,7 @@ const StudentWorkSpace = () => {
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-5">
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5">
       {/* Sleek Hero Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#4c1d95] px-6 py-5 text-white shadow-md">
         <div>
@@ -252,35 +252,43 @@ const StudentWorkSpace = () => {
         <button
           type="button"
           onClick={() => setIsTasksOpen((v) => !v)}
-          className="w-full flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 sm:px-5 py-3.5 text-left transition hover:bg-slate-100/80 cursor-pointer group"
-          title={isTasksOpen ? "Click to collapse tasks" : "Click to open the two task boxes"}
+          className="w-full flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 sm:px-5 py-3 sm:py-3.5 text-left transition hover:bg-slate-100/80 cursor-pointer group"
+          title={isTasksOpen ? "Click to collapse tasks" : "Click to open the task boxes"}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/20 font-bold text-sm">
-              <Sparkles className="h-5 w-5" />
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/20 font-bold text-sm">
+              <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-indigo-950 transition-colors truncate">
-                  Partner-Assigned Tasks
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
+                <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900 group-hover:text-indigo-950 transition-colors whitespace-nowrap">
+                  <span className="hidden sm:inline">Partner-Assigned Tasks</span>
+                  <span className="sm:hidden">Partner Tasks</span>
                 </h2>
-                <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 sm:px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-indigo-700 shrink-0 whitespace-nowrap">
                   {assignments.length} {assignments.length === 1 ? "Task" : "Tasks"}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 truncate sm:overflow-visible sm:whitespace-normal">
-                {isTasksOpen
-                  ? "Click to collapse task boxes."
-                  : "Click to open and view the assigned task boxes."}
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-tight truncate sm:overflow-visible sm:whitespace-normal">
+                <span className="hidden sm:inline">
+                  {isTasksOpen
+                    ? "Click to collapse task boxes."
+                    : "Click to open and view the assigned task boxes."}
+                </span>
+                <span className="sm:hidden">
+                  {isTasksOpen
+                    ? "Tap to collapse tasks"
+                    : "Tap to view assigned tasks"}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 ml-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-2 sm:ml-3">
             <span className="text-xs font-semibold text-indigo-600 hidden sm:inline">
               {isTasksOpen ? "Close Tasks" : "Open Tasks"}
             </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white shadow-2xs group-hover:border-indigo-300 transition">
+            <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-slate-200 bg-white shadow-2xs group-hover:border-indigo-300 transition">
               {isTasksOpen ? (
                 <ChevronUp className="h-4 w-4 text-indigo-600" />
               ) : (
@@ -291,7 +299,7 @@ const StudentWorkSpace = () => {
         </button>
 
         {isTasksOpen && (
-          <div className="p-4 sm:p-5">
+          <div className="p-2.5 sm:p-5">
             {loading ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {[1, 2].map((n) => (
@@ -318,7 +326,7 @@ const StudentWorkSpace = () => {
                 </span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
                 {assignments.map((a) => {
                   const sub = a.mySubmission;
                   const status = sub?.status || "not-started";
@@ -338,13 +346,13 @@ const StudentWorkSpace = () => {
                   return (
                     <div
                       key={a._id}
-                      className={`flex flex-col justify-between rounded-2xl border p-3.5 sm:p-4 shadow-xs transition hover:shadow-md ${cardBgStyle}`}
+                      className={`flex flex-col justify-between rounded-2xl border p-4 sm:p-5 shadow-xs transition hover:shadow-md ${cardBgStyle}`}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         {/* Card Top Header: Title & Status */}
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 line-clamp-2 leading-snug">
                               {a.title}
                             </h3>
                             {a.internshipTitle && (
@@ -375,24 +383,24 @@ const StudentWorkSpace = () => {
 
                         {/* Description */}
                         {a.description && (
-                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                          <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 sm:line-clamp-2 leading-relaxed">
                             {a.description}
                           </p>
                         )}
 
                         {/* Structured 3-Column Metadata Grid */}
-                        <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-white/85 border border-slate-200/80 p-1.5 text-center text-xs shadow-xs">
+                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/90 border border-slate-200/90 p-2 sm:p-2.5 text-center text-xs shadow-xs">
                           <div className="min-w-0">
-                            <span className="block text-[9px] uppercase font-semibold text-slate-400">Instructor</span>
-                            <span className="font-bold text-slate-800 truncate block mt-0.5 text-xs">{a.createdBy?.name || "Partner"}</span>
+                            <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Instructor</span>
+                            <span className="font-bold text-slate-800 truncate block mt-0.5 text-xs sm:text-sm">{a.createdBy?.name || "Partner"}</span>
                           </div>
-                          <div className="border-x border-slate-200/70 min-w-0">
-                            <span className="block text-[9px] uppercase font-semibold text-slate-400">Difficulty</span>
-                            <span className="font-bold text-indigo-600 block mt-0.5 text-xs">{a.difficulty || "Beginner"}</span>
+                          <div className="border-x border-slate-200/70 min-w-0 px-1">
+                            <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Difficulty</span>
+                            <span className="font-bold text-indigo-600 block mt-0.5 text-xs sm:text-sm">{a.difficulty || "Beginner"}</span>
                           </div>
                           <div className="min-w-0">
-                            <span className="block text-[9px] uppercase font-semibold text-slate-400">Due Date</span>
-                            <span className="font-medium text-slate-700 truncate block mt-0.5 text-xs">
+                            <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Due Date</span>
+                            <span className="font-medium text-slate-700 truncate block mt-0.5 text-xs sm:text-sm">
                               {a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "No deadline"}
                             </span>
                           </div>
@@ -422,22 +430,24 @@ const StudentWorkSpace = () => {
                         )}
 
                         {sub?.grade?.score !== null && sub?.grade?.score !== undefined && (
-                          <div className="rounded-lg border border-emerald-200 bg-emerald-50/90 p-2 text-xs text-emerald-900">
-                            <div className="font-bold">
-                              Grade: {sub.grade.score} / {sub.grade.maxScore || a.maxScore}
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 p-2.5 text-xs sm:text-sm text-emerald-900 shadow-2xs">
+                            <div className="font-bold flex items-center justify-between">
+                              <span>Grade: {sub.grade.score} / {sub.grade.maxScore || a.maxScore}</span>
+                              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">Passed</span>
                             </div>
-                            {sub.grade.feedback && <p className="mt-0.5 text-[11px]">{sub.grade.feedback}</p>}
+                            {sub.grade.feedback && <p className="mt-1 text-[11px] sm:text-xs text-emerald-800 leading-relaxed">{sub.grade.feedback}</p>}
                           </div>
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex items-center justify-end border-t border-slate-100 pt-2">
+                      <div className="mt-3 flex items-center justify-end border-t border-slate-100 pt-2.5">
                         <button
                           type="button"
                           onClick={() => handleOpenWorkspace(a)}
-                          className="shrink-0 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-95 transition"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2.5 sm:py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm shadow-indigo-500/20 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] transition"
                         >
-                          Open Task &rarr;
+                          <span>Open Task</span>
+                          <span className="text-sm font-semibold">&rarr;</span>
                         </button>
                       </div>
                     </div>

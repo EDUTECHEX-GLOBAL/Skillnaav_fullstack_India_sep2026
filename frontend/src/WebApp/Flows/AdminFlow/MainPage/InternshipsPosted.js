@@ -291,10 +291,10 @@ const InternshipDetails = ({ internship, onClose }) => {
                   onClick={handleDownloadSummaryPDF}
                   disabled={downloadingPdf}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm hover:shadow transition-all cursor-pointer disabled:opacity-50"
-                  title="Download Summary (PDF)"
+                  title="Download Summary"
                 >
                   <FaDownload className="w-3 h-3" />
-                  {downloadingPdf ? "Generating..." : "Download Summary (PDF)"}
+                  {downloadingPdf ? "Generating..." : "Download Summary"}
                 </button>
               )}
               <span

@@ -104,8 +104,8 @@ const AdminLoginOtp = () => {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen font-poppins">
-      <div className="hidden lg:flex lg:w-1/2 items-center justify-center">
+    <div className="flex flex-col xl:flex-row min-h-screen font-poppins">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
         <img
           src={adminImage}
           alt="Admin OTP"
@@ -113,8 +113,8 @@ const AdminLoginOtp = () => {
         />
       </div>
 
-      <div className="flex flex-col items-center justify-center p-8 w-full lg:w-1/2 bg-white">
-        <div className="w-full max-w-md">
+      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
+        <div className="w-full max-w-md my-auto flex flex-col justify-center">
           <h1 className="text-3xl font-extrabold mb-2 text-center text-gray-800">
             Enter Login OTP
           </h1>

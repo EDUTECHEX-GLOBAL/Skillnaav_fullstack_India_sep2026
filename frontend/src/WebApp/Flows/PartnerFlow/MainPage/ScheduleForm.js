@@ -1850,7 +1850,7 @@ const ScheduleForm = ({
                       title="Download schedule dates and section summaries as PDF with clean alignment"
                     >
                       <FiDownload className="mr-1.5 text-rose-600" />
-                      Download Summaries (PDF)
+                      Download Summaries
                     </button>
                   </div>
                 </div>

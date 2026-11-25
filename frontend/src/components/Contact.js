@@ -235,9 +235,8 @@ export default function Contact({ className = "" }) {
             <input
               type="text"
               placeholder="Enter Your Name*"
-              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 ${
-                nameError ? "border-2 border-red-500 focus:ring-red-500" : "focus:ring-pink-500"
-              }`}
+              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 ${nameError ? "border-2 border-red-500 focus:ring-red-500" : "focus:ring-pink-500"
+                }`}
               value={name}
               onChange={handleNameChange}
               onBlur={handleNameBlur}
@@ -262,9 +261,8 @@ export default function Contact({ className = "" }) {
             <input
               type="email"
               placeholder="Enter Your Email*"
-              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 ${
-                emailError ? "border-2 border-red-500 focus:ring-red-500" : "focus:ring-pink-500"
-              }`}
+              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 ${emailError ? "border-2 border-red-500 focus:ring-red-500" : "focus:ring-pink-500"
+                }`}
               value={email}
               onChange={handleEmailChange}
               onBlur={handleEmailBlur}
@@ -301,23 +299,23 @@ export default function Contact({ className = "" }) {
 
           {/* Organization / College Field (Optional) */}
           <div className="mb-4">
-              <input
-                type="text"
-                placeholder="Organization / College / University (Optional)"
-                className="w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
-                value={organization}
-                onChange={(e) => setOrganization(e.target.value)}
-              />
-            </div>
+            <input
+              type="text"
+              placeholder="Organization / College / University (Optional)"
+              className="w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+            />
+          </div>
 
-            {/* Subject Field */}
-            <div className="mb-4">
+          {/* Subject Field */}
+          <div className="mb-4">
             <input
               type="text"
               placeholder="Your Question About.."
               className="w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
               value={subject}
-              onChange={handleInputChange(setSubject, () => {})}
+              onChange={handleInputChange(setSubject, () => { })}
             />
           </div>
 
@@ -325,7 +323,8 @@ export default function Contact({ className = "" }) {
           <div className="mb-6">
             <textarea
               placeholder="Your Message..."
-              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 h-32 focus:outline-none focus:ring-2 ${
+              rows={4}
+              className={`w-full py-3 px-4 bg-white rounded-md text-lg text-gray-800 !h-[116px] min-h-[116px] focus:outline-none focus:ring-2 resize-y ${
                 messageError ? "border-2 border-red-500 focus:ring-red-500" : "focus:ring-pink-500"
               }`}
               value={message}
@@ -349,7 +348,7 @@ export default function Contact({ className = "" }) {
           {/* Submit Button with Green State */}
           <button
             type="submit"
-            className={`py-4 px-8 rounded-md text-lg font-medium focus:outline-none focus:ring-2 transition-all duration-300 shadow-md flex items-center justify-center gap-2 ${
+            className={`py-2.5 px-6 rounded-md text-sm sm:text-base font-medium focus:outline-none focus:ring-2 transition-all duration-300 shadow-md flex items-center justify-center gap-2 ${
               submitted
                 ? "bg-green-600 text-white hover:bg-green-700 focus:ring-green-400"
                 : "bg-white text-pink-600 hover:bg-pink-50 focus:ring-pink-500"

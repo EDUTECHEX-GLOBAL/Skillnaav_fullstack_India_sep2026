@@ -110,7 +110,7 @@ const PartnerLogin = () => {
   return (
     <div className="flex flex-col lg:flex-row min-h-screen font-poppins">
       {/* Left Section */}
-      <div className="hidden md:flex md:w-full lg:w-1/2 items-center justify-center">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
         <img
           src={partner2Image}
           alt="Create Account"
@@ -119,8 +119,8 @@ const PartnerLogin = () => {
       </div>
 
       {/* Right Section */}
-      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full lg:w-1/2 rounded-lg">
-        <div className="w-full max-w-md flex flex-col justify-center my-auto py-4">
+      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
+        <div className="w-full max-w-md my-auto flex flex-col justify-center">
           <h1 className="text-2xl font-extrabold mb-6 text-center text-gray-800">
             Dear Partner, Welcome Back!
           </h1>

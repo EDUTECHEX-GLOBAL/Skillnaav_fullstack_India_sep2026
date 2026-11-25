@@ -96,7 +96,7 @@ const SchoolAdminRegister = () => {
   return (
     <div className="min-h-screen flex font-poppins bg-gray-100">
       {/* Left Image */}
-      <div className="hidden md:block md:w-1/2">
+      <div className="hidden xl:block xl:w-1/2">
         <img
           src={registrationImg}
           alt="Charts and Registration"
@@ -105,7 +105,7 @@ const SchoolAdminRegister = () => {
       </div>
 
       {/* Right Form Section */}
-      <div className="w-full md:w-1/2 flex items-center justify-center p-8">
+      <div className="w-full xl:w-1/2 flex items-center justify-center p-8 min-h-screen">
         <form
           className="bg-white p-8 rounded-xl shadow-lg w-full max-w-md border border-gray-200"
           onSubmit={handleSubmit}

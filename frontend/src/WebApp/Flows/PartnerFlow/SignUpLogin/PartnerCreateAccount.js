@@ -655,14 +655,14 @@ const PartnerSignUpFlow = () => {
           </div>
         </div>
       )}
-      {/* Image Side */}
-      <div className="hidden md:flex md:w-full lg:w-1/2 items-center justify-center">
+      {/* Image Side - Hidden on mobile/tablet, visible on desktop */}
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
         <img src={partner2Image} alt="Create Account" className="w-full h-full object-contain max-w-[830px] max-h-[900px] p-6 ml-6 shadow-lg" />
       </div>
 
       {/* Form Side */}
-      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full lg:w-1/2 bg-white">
-        <div className="w-full max-w-md flex flex-col justify-center my-auto py-4">
+      <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
+        <div className="w-full max-w-md my-auto flex flex-col justify-center">
           <h1 className="text-2xl font-semibold mb-6 text-center">
             {step === 1 ? "Create an Account" : step === 1.5 ? "Verify OTP" : "Finalize Profile"}
           </h1>
