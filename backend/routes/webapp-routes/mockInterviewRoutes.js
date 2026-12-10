@@ -2,6 +2,9 @@ const express = require("express");
 const router = express.Router();
 const mockInterviewController = require("../../controllers/mockInterviewController");
 const { authenticate } = require("../../middlewares/authMiddleware");
+const { requirePlatformFeature } = require("../../middlewares/platformSettingsMiddleware");
+
+router.use(requirePlatformFeature("mockInterviews", "Mock Interview Module"));
 
 // Partner Routes
 router.post("/", authenticate, mockInterviewController.createMockInterviews);

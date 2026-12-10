@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Search, UserCog, CheckCircle2, AlertTriangle, Calendar, UsersRound, UserPlus, X, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Search, UserCog, CheckCircle2, AlertTriangle, Calendar, UsersRound, UserPlus, X, Trash2, ChevronDown, Check } from 'lucide-react';
 
 import axios from 'axios';
 import { validateEmail } from '../../../../../utils/validators';
@@ -26,6 +26,76 @@ settingsApi.interceptors.response.use(
 export const getErrorMessage = (error, fallback) => {
   if (error?.response?.data?.message) return error.response.data.message;
   return fallback;
+};
+
+const ADMIN_ROLE_OPTIONS = ["Operations Admin", "Support Admin", "Finance Admin"];
+
+const RoleSelect = ({ value, onChange, options = ADMIN_ROLE_OPTIONS }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutsideClick = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full flex items-center justify-between rounded-xl border bg-white px-3 py-2.5 text-sm text-left outline-none transition-all box-border ${
+          open
+            ? "border-indigo-500 ring-2 ring-indigo-100"
+            : "border-gray-200 hover:border-gray-300"
+        }`}
+      >
+        <span className="truncate text-gray-800">{value || options[0]}</span>
+        <ChevronDown
+          size={16}
+          className={`shrink-0 ml-2 text-gray-500 transition-transform duration-200 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden py-1 box-border">
+          {options.map((roleOpt) => {
+            const isSelected = value === roleOpt;
+            return (
+              <button
+                key={roleOpt}
+                type="button"
+                onClick={() => {
+                  onChange(roleOpt);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 text-sm text-left transition-colors ${
+                  isSelected
+                    ? "bg-indigo-600 text-white font-medium"
+                    : "text-gray-700 hover:bg-indigo-50 hover:text-indigo-700"
+                }`}
+              >
+                <span className="truncate">{roleOpt}</span>
+                {isSelected && <Check size={14} className="shrink-0 ml-2" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const AdminRolesSettings = () => {
@@ -211,11 +281,10 @@ export const AdminRolesSettings = () => {
               <input required value={newAdmin.name} onChange={(e) => setNewAdmin({ ...newAdmin, name: e.target.value })} placeholder="Full name" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
               <input required type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} placeholder="Email address" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
               <input required type="password" minLength="8" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} placeholder="Temporary password (minimum 8 characters)" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-              <select value={newAdmin.role} onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })} className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100">
-                <option>Operations Admin</option>
-                <option>Support Admin</option>
-                <option>Finance Admin</option>
-              </select>
+              <RoleSelect
+                value={newAdmin.role}
+                onChange={(role) => setNewAdmin({ ...newAdmin, role })}
+              />
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setIsAddOpen(false)} className="rounded-xl px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100">Cancel</button>

@@ -63,7 +63,7 @@ export const PlatformConfigSettings = () => {
     { key: "schoolReg", label: "School Registration", desc: "Allow institutions to create accounts.", icon: GraduationCap, color: "from-emerald-400 to-teal-400" },
     { key: "partnerReg", label: "Partner Registration", desc: "Allow companies to register.", icon: Building2, color: "from-purple-400 to-pink-400" },
     { key: "aiShortlisting", label: "AI Shortlisting", desc: "Enable automated candidate screening.", icon: Sparkles, color: "from-amber-400 to-orange-400" },
-    { key: "mockInterviews", label: "Mock Interview Module", desc: "Coming soon - Not yet connected.", icon: Bot, color: "from-slate-400 to-slate-400", unavailable: true },
+    { key: "mockInterviews", label: "Mock Interview Module", desc: "Enable AI-assisted mock interviews for students and partners.", icon: Bot, color: "from-teal-400 to-emerald-500" },
     { key: "maintenanceMode", label: "Maintenance Mode", desc: "Restrict access for all non-admin users.", icon: AlertTriangle, color: "from-rose-400 to-red-400", danger: true },
     { key: "requireAdminApproval", label: "Require Admin Approval", desc: "New posts must be approved by an admin before going live.", icon: ShieldCheck, color: "from-sky-400 to-indigo-400" },
   ];

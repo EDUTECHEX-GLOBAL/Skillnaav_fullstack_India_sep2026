@@ -23,6 +23,8 @@ const { generateAndUploadCertificate } = require('../../services/certificateGene
 const nodemailer = require('nodemailer');
 
 const { authenticate } = require('../../middlewares/authMiddleware');
+const { requirePlatformFeature } = require('../../middlewares/platformSettingsMiddleware');
+const mockInterviewsEnabled = requirePlatformFeature('mockInterviews', 'Mock Interview Module');
 
 // ── Create or update schedule ────────────────────────────────────────────────
 router.post('/create', updateInternshipSchedule);
@@ -34,10 +36,10 @@ router.get('/get-schedule', getInternshipSchedule);
 router.post('/ai-section-summaries', generateAiSectionSummaries);
 
 // ── AI: generate mock interview questions ─────────────────────────────────────
-router.post('/ai-mock-interview', generateAiMockInterviewQuestions);
+router.post('/ai-mock-interview', mockInterviewsEnabled, generateAiMockInterviewQuestions);
 
-router.post('/submit-mock-interview', submitMockInterview);
-router.get('/mock-interview-results', authenticate, getMockInterviewResults);
+router.post('/submit-mock-interview', mockInterviewsEnabled, submitMockInterview);
+router.get('/mock-interview-results', mockInterviewsEnabled, authenticate, getMockInterviewResults);
 
 // ── Close schedule permanently ───────────────────────────────────────────────
 router.put('/close', async (req, res) => {
