@@ -4,12 +4,21 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const EDUTECHEX_LOGO_PATH = path.resolve(__dirname, "../../frontend/src/assets/Edutech-logo.png");
+const candidateLogoPaths = [
+  path.resolve(__dirname, "../../frontend/src/assets/Edutech-logo.png"),
+  path.resolve(__dirname, "../../frontend/src/assets/edutechex_logo-250w.png"),
+  path.resolve(process.cwd(), "frontend/src/assets/Edutech-logo.png"),
+  path.resolve(process.cwd(), "frontend/src/assets/edutechex_logo-250w.png"),
+];
+
 let EDUTECHEX_LOGO_BASE64 = "";
-try {
-  EDUTECHEX_LOGO_BASE64 = fs.readFileSync(EDUTECHEX_LOGO_PATH).toString("base64");
-} catch (error) {
-  console.warn("Could not load logo for invoice generator:", error.message);
+for (const p of candidateLogoPaths) {
+  try {
+    if (fs.existsSync(p)) {
+      EDUTECHEX_LOGO_BASE64 = fs.readFileSync(p).toString("base64");
+      break;
+    }
+  } catch (_) {}
 }
 
 const AWS_REGION = process.env.AWS_REGION || "us-west-1";
@@ -171,7 +180,12 @@ async function generateAndUploadInvoice({
     <body>
         <div class="header">
             <div>
-                <img src="data:image/png;base64,${EDUTECHEX_LOGO_BASE64}" alt="Edutechex Logo" style="height: 40px; margin-bottom: 5px;" />
+                <div style="background: #ffffff; padding: 6px 14px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.15); margin-bottom: 6px;">
+                    ${EDUTECHEX_LOGO_BASE64
+                        ? `<img src="data:image/png;base64,${EDUTECHEX_LOGO_BASE64}" alt="Edutechex Logo" style="height: 36px; width: auto; display: block; object-fit: contain;" />`
+                        : `<span style="font-size: 20px; font-weight: 800; color: #1e3a8a; letter-spacing: -0.5px;">EDUTECH<span style="color: #0ea5e9;">EX</span></span>`
+                    }
+                </div>
                 <div style="color: #d1d5db; font-size: 12px; margin-top: 6px; line-height: 1.7;">
                     edutechex.com<br/>
                     edutechex@gmail.com

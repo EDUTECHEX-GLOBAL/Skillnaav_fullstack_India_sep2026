@@ -5,6 +5,10 @@ const InternshipSchedule = require("../models/webapp-models/InternshipScheduleMo
 const OfferLetter = require("../models/webapp-models/offerLetterModel");
 const Userwebapp = require("../models/webapp-models/userModel");
 const IssuedCertificate = require("../models/webapp-models/issuedCertificateModel");
+const Internship = require("../models/webapp-models/internshipPostModel");
+const Notification = require("../models/webapp-models/NotificationModel");
+const { generateAndUploadCertificate } = require("../services/certificateGenerator");
+const notifyUser = require("../utils/notifyUser");
 const moment = require("moment");
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -54,22 +58,34 @@ const markOfflineAttendance = async (req, res) => {
       });
     }
 
-    // ── Block future dates 03-09-2026──────────────────────────────────────────────
-    const sessionDate = moment(timetableDate).startOf("day");
+    // ── Block future dates & normalize Date instance ────────────────────────────
+    const sessionMoment = moment(timetableDate).startOf("day");
+    if (!sessionMoment.isValid()) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid timetableDate provided.",
+      });
+    }
     const today = moment().startOf("day");
 
-    if (sessionDate.isAfter(today)) {
+    if (sessionMoment.isAfter(today)) {
       return res.status(400).json({
         success: false,
         message: "Cannot mark attendance for future sessions.",
       });
     }
+    const sessionDate = sessionMoment.toDate();
+    const sessionDateString = sessionDate.toDateString();
+    const timetableDateStr = String(timetableDate).slice(0, 10);
     // ────────────────────────────────────────────────────────────────────
 
-    const schedule = await InternshipSchedule.findOne({
+    let schedule = await InternshipSchedule.findOne({
       internshipId,
       partnerId,
     });
+    if (!schedule) {
+      schedule = await InternshipSchedule.findOne({ internshipId });
+    }
     if (!schedule) {
       return res
         .status(404)
@@ -83,26 +99,46 @@ const markOfflineAttendance = async (req, res) => {
       });
     }
 
-    // Find the matching timetable slot to get session type
-    //const sessionDate = new Date(timetableDate);
-    const slot = schedule.timetable.find(
-      (t) => new Date(t.date).toDateString() === sessionDate.toDateString(),
+    // Find the matching timetable slot across normal timetable or batches
+    let slot = (schedule.timetable || []).find(
+      (t) =>
+        t.date === timetableDate ||
+        new Date(t.date).toISOString().startsWith(timetableDateStr) ||
+        new Date(t.date).toDateString() === sessionDateString
     );
-    const sessionType = slot?.type || "offline";
+    if (!slot && Array.isArray(schedule.batches)) {
+      for (const batch of schedule.batches) {
+        slot = (batch.timetable || []).find(
+          (t) =>
+            t.date === timetableDate ||
+            new Date(t.date).toISOString().startsWith(timetableDateStr) ||
+            new Date(t.date).toDateString() === sessionDateString
+        );
+        if (slot) break;
+      }
+    }
+
+    const targetDate = slot?.date ? new Date(slot.date) : sessionDate;
+    const targetDateString = targetDate.toDateString();
+    const sessionType = slot?.type || slot?.sessionType || "offline";
 
     const results = [];
 
     for (const { studentId, isPresent } of students) {
       if (!studentId) continue;
 
-      const existing = await Attendance.findOne({
+      let existing = await Attendance.findOne({
         internshipId,
         studentId,
-        timetableDate: sessionDate,
+        timetableDate: targetDate,
       });
 
-      let finalIsPresent = isPresent;
-      let resolvedBy = "manual";
+      if (!existing) {
+        const studentRecords = await Attendance.find({ internshipId, studentId });
+        existing = studentRecords.find(
+          (r) => new Date(r.timetableDate).toDateString() === targetDateString
+        );
+      }
 
       if (existing?.resolvedBy === "override") {
         results.push({
@@ -114,32 +150,30 @@ const markOfflineAttendance = async (req, res) => {
         continue;
       }
 
-      // For hybrid: offline portion marked here, but check if online portion already done
-      if (
-        sessionType === "hybrid" &&
-        existing?.onlineAttendance?.meetsThreshold === true
-      ) {
-        finalIsPresent = isPresent; // both needed; online already passed
-      }
+      const resolvedBy = "manual";
+      const lookupFilter = existing
+        ? { _id: existing._id }
+        : { internshipId, studentId, timetableDate: targetDate };
 
       const updated = await Attendance.findOneAndUpdate(
-        { internshipId, studentId, timetableDate: sessionDate },
+        lookupFilter,
         {
           $set: {
             scheduleId: schedule._id,
-            partnerId,
+            partnerId: schedule.partnerId || partnerId,
             sessionType,
-            "offlineAttendance.markedPresent": isPresent,
+            "offlineAttendance.markedPresent": Boolean(isPresent),
             "offlineAttendance.markedBy": partnerId,
             "offlineAttendance.markedAt": new Date(),
             resolvedBy,
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, new: true }
       );
 
-      // Recalculate isPresent after update
-      updated.isPresent = resolveIsPresent(updated);
+      // Recalculate isPresent after update (hybrid requires both; offline/manual uses offline check)
+      updated.isPresent =
+        sessionType === "hybrid" ? resolveIsPresent(updated) : Boolean(isPresent);
       await updated.save();
 
       results.push({ studentId, isPresent: updated.isPresent });
@@ -621,10 +655,85 @@ const getMyAttendance = async (req, res) => {
     const eligible = percent >= minPercent;
 
     // Check if a certificate was issued for this student
-    const issuedCert = await IssuedCertificate.findOne({
+    let issuedCert = await IssuedCertificate.findOne({
       internshipId,
       studentId,
     }).lean();
+
+    // Auto-issue if schedule is closed, student is eligible, and cert wasn't generated yet
+    if (!issuedCert && schedule.isClosed === true && eligible && schedule.selectedCertificateTemplate?.imageUrl) {
+      try {
+        const studentUser = await Userwebapp.findById(studentId).select("name email").lean();
+        const internship = await Internship.findById(internshipId).select("jobTitle companyName startDate endDateOrDuration duration partnerId").lean();
+
+        if (studentUser && internship) {
+          const certData = await generateAndUploadCertificate({
+            studentName: studentUser.name || "Student Name",
+            internshipTitle: internship.jobTitle || "Internship",
+            companyName: internship.companyName || "Company",
+            startDate: internship.startDate,
+            endDate: internship.endDateOrDuration || internship.duration,
+            backgroundImageUrl: schedule.selectedCertificateTemplate.imageUrl,
+            textColor: schedule.selectedCertificateTemplate.textColor || "#1f2937",
+          });
+
+          const newCert = new IssuedCertificate({
+            studentId,
+            internshipId,
+            partnerId: schedule.partnerId || internship.partnerId,
+            certificateId: certData.certificateId,
+            pdfUrl: certData.pdfUrl,
+            s3Key: certData.s3Key,
+            certificateTemplateId: schedule.selectedCertificateTemplate.templateId,
+            studentName: studentUser.name || "Student Name",
+            internshipTitle: internship.jobTitle || "Internship",
+            companyName: internship.companyName || "Company",
+            startDate: internship.startDate,
+            endDate: internship.endDateOrDuration || internship.duration,
+          });
+          await newCert.save();
+          issuedCert = newCert.toObject();
+
+          if (studentUser.email) {
+            const verifyUrl = `${process.env.FRONTEND_URL || "https://www.edutechex.com"}/verify/${certData.certificateId}`;
+            const subject = `Your Internship Certificate is Ready — ${internship.jobTitle || "Internship"}`;
+            const emailHtml = `
+              <div style="text-align: left; line-height: 1.6;">
+                <h2 style="color: #4f46e5; margin-top: 0; font-size: 20px;">🎉 Congratulations, ${studentUser.name || "Student"}!</h2>
+                <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                  You have successfully completed your internship: <strong>${internship.jobTitle || "Internship"}</strong> at <strong>${internship.companyName || "Company"}</strong>.
+                </p>
+                <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                  Your internship completion certificate has been officially issued and verified.
+                </p>
+                <div style="text-align: center; margin: 25px 0;">
+                  <a href="${certData.pdfUrl}" target="_blank" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; display: inline-block;">
+                    Download Certificate (PDF)
+                  </a>
+                </div>
+                <p style="margin: 12px 0; font-size: 13px; color: #6b7280;">
+                  Verify Certificate: <a href="${verifyUrl}" style="color: #4f46e5; word-break: break-all;">${verifyUrl}</a>
+                </p>
+                <p style="margin: 12px 0 0; color: #4b5563; font-size: 14px;">
+                  Best regards,<br/><strong>The Edutechex Team</strong>
+                </p>
+              </div>
+            `;
+            notifyUser(studentUser.email, subject, emailHtml).catch((err) => console.error("Email failed:", err.message));
+          }
+
+          Notification.create({
+            studentId,
+            title: "Certificate Issued!",
+            message: `Congratulations! Your certificate for "${internship.jobTitle || "Internship"}" has been issued.`,
+            link: certData.pdfUrl,
+            type: "certificate",
+          }).catch(() => {});
+        }
+      } catch (autoErr) {
+        console.error("Auto certificate issuance failed in getMyAttendance:", autoErr.message);
+      }
+    }
 
     const sessions = activeTimetable.map((slot) => {
       const slotDate = new Date(slot.date).toDateString();
@@ -691,7 +800,13 @@ const updateAttendanceSettings = async (req, res) => {
       internshipId,
       partnerId,
     });
-    if (existingSchedule?.isClosed) {
+    if (!existingSchedule) {
+      return res.status(404).json({
+        success: false,
+        message: "Schedule not found.",
+      });
+    }
+    if (existingSchedule.isClosed) {
       return res.status(403).json({
         success: false,
         message:
@@ -699,8 +814,26 @@ const updateAttendanceSettings = async (req, res) => {
       });
     }
 
+    if (minAttendancePercent !== undefined) {
+      const pct = Number(minAttendancePercent);
+      if (minAttendancePercent === "" || !Number.isFinite(pct) || pct < 1 || pct > 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Minimum attendance percentage must be between 1 and 100.",
+        });
+      }
+    }
+
     // ── Validate onlineMinDurationMins BEFORE updating - 03-09-2026 ──────────────────
     if (onlineMinDurationMins !== undefined) {
+      const dur = Number(onlineMinDurationMins);
+      if (onlineMinDurationMins === "" || !Number.isFinite(dur) || dur < 0 || dur > 720) {
+        return res.status(400).json({
+          success: false,
+          message: "Online session minimum duration must be between 0 and 720 minutes.",
+        });
+      }
+
       const allSlots = [
         ...(existingSchedule.timetable || []),
         ...(existingSchedule.batches || []).flatMap((b) => b.timetable || []),
@@ -714,9 +847,9 @@ const updateAttendanceSettings = async (req, res) => {
         })
         .filter((d) => d > 0);
 
-      const maxAllowed = durations.length ? Math.min(...durations) : 240;
+      const maxAllowed = durations.length ? Math.min(720, Math.min(...durations)) : 720;
 
-      if (onlineMinDurationMins > maxAllowed) {
+      if (dur > maxAllowed) {
         return res.status(400).json({
           success: false,
           message: `Online min duration cannot be greater than the shortest session (${maxAllowed} minutes).`,
@@ -727,12 +860,11 @@ const updateAttendanceSettings = async (req, res) => {
 
     const update = {};
     if (minAttendancePercent !== undefined)
-      update["attendanceSettings.minAttendancePercent"] = minAttendancePercent;
+      update["attendanceSettings.minAttendancePercent"] = Number(minAttendancePercent);
     if (onlineMinDurationMins !== undefined)
-      update["attendanceSettings.onlineMinDurationMins"] =
-        onlineMinDurationMins;
+      update["attendanceSettings.onlineMinDurationMins"] = Number(onlineMinDurationMins);
     if (trackingEnabled !== undefined)
-      update["attendanceSettings.trackingEnabled"] = trackingEnabled;
+      update["attendanceSettings.trackingEnabled"] = Boolean(trackingEnabled);
 
     const schedule = await InternshipSchedule.findOneAndUpdate(
       { internshipId, partnerId },

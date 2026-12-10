@@ -30,6 +30,7 @@ import { BsFileEarmarkCheck, BsClipboardData } from "react-icons/bs";
 import { motion } from "framer-motion";
 import axios from "../../../../../api/axiosInstance";
 import Papa from "papaparse";
+import AdminDatePicker from "../../../../../pages/Admin/AdminDatePicker";
 
 const COLORS = ["#10B981", "#F59E0B", "#EF4444", "#4F46E5", "#E5E7EB"];
 
@@ -37,9 +38,10 @@ const COLORS = ["#10B981", "#F59E0B", "#EF4444", "#4F46E5", "#E5E7EB"];
 function UploadOverlay({ modal, onClose }) {
   if (!modal.show) return null;
 
-  const { generated, total, phase, currentName } = modal;
+  const { generated, total, phase, currentName, serverMessage } = modal;
   const pct = total > 0 ? Math.round((generated / total) * 100) : 0;
   const isDone = phase === "done";
+  const noCreated = isDone && generated === 0;
 
   const STEP_ORDER = [
     "parsing",
@@ -53,8 +55,18 @@ function UploadOverlay({ modal, onClose }) {
   const steps = [
     { key: "parsing", label: "CSV file parsed" },
     { key: "validating", label: "Student records validated" },
-    { key: "generating", label: "Generating credentials" },
-    { key: "emailing", label: "Emails sent to students" },
+    {
+      key: "generating",
+      label: noCreated
+        ? "No new credentials created (duplicates / skipped)"
+        : "Generating credentials",
+    },
+    {
+      key: "emailing",
+      label: noCreated
+        ? "No emails sent (no new students)"
+        : "Emails sent to students",
+    },
   ];
 
   return (
@@ -113,13 +125,22 @@ function UploadOverlay({ modal, onClose }) {
                 height: 42,
                 borderRadius: "50%",
                 flexShrink: 0,
-                background: isDone ? "#D1FAE5" : "#EFF6FF",
+                background: noCreated ? "#FEF3C7" : isDone ? "#D1FAE5" : "#EFF6FF",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              {isDone ? (
+              {noCreated ? (
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M10 6v4.5M10 13.75h.01"
+                    stroke="#D97706"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ) : isDone ? (
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
                   <path
                     d="M4 10l4.5 4.5 8-9"
@@ -156,12 +177,19 @@ function UploadOverlay({ modal, onClose }) {
             <div>
               <div style={{ fontSize: 17, fontWeight: 700, color: "#0F172A" }}>
                 {isDone
-                  ? "All Credentials Generated!"
+                  ? noCreated
+                    ? "No New Credentials Created"
+                    : generated < total
+                    ? `${generated} of ${total} Credentials Generated`
+                    : "All Credentials Generated!"
                   : "Generating Credentials…"}
               </div>
               <div style={{ fontSize: 12, color: "#64748B", marginTop: 3 }}>
                 {isDone
-                  ? `${total} credentials created and emailed successfully.`
+                  ? serverMessage ||
+                    (noCreated
+                      ? "No new students were created and no emails were sent."
+                      : `${generated} credential${generated !== 1 ? "s" : ""} created and emailed successfully.`)
                   : "Page is locked — please do not navigate away."}
               </div>
             </div>
@@ -204,7 +232,7 @@ function UploadOverlay({ modal, onClose }) {
                   style={{
                     fontSize: 44,
                     fontWeight: 800,
-                    color: isDone ? "#059669" : "#3B82F6",
+                    color: noCreated ? "#D97706" : isDone ? "#059669" : "#3B82F6",
                     lineHeight: 1,
                     display: "inline-block",
                     animation: "countPop 0.38s ease",
@@ -351,6 +379,8 @@ function UploadOverlay({ modal, onClose }) {
               const si = STEP_ORDER.indexOf(s.key);
               const done = currentIdx > si;
               const active = currentIdx === si;
+              const skippedStep =
+                noCreated && (s.key === "generating" || s.key === "emailing");
               return (
                 <div
                   key={s.key}
@@ -365,7 +395,9 @@ function UploadOverlay({ modal, onClose }) {
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: done
+                      background: skippedStep
+                        ? "#FEF3C7"
+                        : done
                         ? "#D1FAE5"
                         : active
                           ? "#DBEAFE"
@@ -373,7 +405,18 @@ function UploadOverlay({ modal, onClose }) {
                       transition: "background 0.3s",
                     }}
                   >
-                    {done ? (
+                    {skippedStep ? (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 800,
+                          color: "#D97706",
+                          lineHeight: 1,
+                        }}
+                      >
+                        !
+                      </span>
+                    ) : done ? (
                       <svg
                         width="11"
                         height="11"
@@ -412,8 +455,14 @@ function UploadOverlay({ modal, onClose }) {
                   <span
                     style={{
                       fontSize: 13,
-                      color: done ? "#065F46" : active ? "#1D4ED8" : "#94A3B8",
-                      fontWeight: done || active ? 600 : 400,
+                      color: skippedStep
+                        ? "#B45309"
+                        : done
+                        ? "#065F46"
+                        : active
+                        ? "#1D4ED8"
+                        : "#94A3B8",
+                      fontWeight: done || active || skippedStep ? 600 : 400,
                       transition: "color 0.3s",
                     }}
                   >
@@ -562,6 +611,7 @@ export default function Dashboard() {
   const [customEnd, setCustomEnd] = useState("");
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedMetricsRef = useRef(false);
 
   const [metrics, setMetrics] = useState({
     totalCredits: 0,
@@ -577,7 +627,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     //06-08-2026
-    setLoading(true);
+    if (!hasLoadedMetricsRef.current) {
+      setLoading(true);
+    }
     let query = `range=${timeRange}`;
     if (timeRange === "custom") {
       if (!customStart || !customEnd) {
@@ -593,6 +645,7 @@ export default function Dashboard() {
       })
       .then((r) => {
         setMetrics(r.data);
+        hasLoadedMetricsRef.current = true;
         console.log("schooladmin dashboard data", r.data);
       })
       .catch((e) => console.error("Failed to fetch metrics:", e))
@@ -601,6 +654,12 @@ export default function Dashboard() {
         setIsRefreshing(false);
       });
   }, [token, timeRange, customStart, customEnd, refreshTrigger]);
+
+  useEffect(() => {
+    const onCreditsUpdated = () => setRefreshTrigger((t) => t + 1);
+    window.addEventListener("schoolAdminCreditsUpdated", onCreditsUpdated);
+    return () => window.removeEventListener("schoolAdminCreditsUpdated", onCreditsUpdated);
+  }, []);
 
   const handleCSVChange = (e) => {
     setSelectedFile(e.target.files[0]);
@@ -691,24 +750,46 @@ export default function Dashboard() {
             simulatePerStudentProgress(students),
           ]);
 
-          // Phase 4 — emailing
-          setUploadModal((p) => ({
-            ...p,
-            phase: "emailing",
-            generated: res.data.generated ?? total,
-            currentName: "",
-          }));
-          await delay(900);
+          const createdCount = Number(res.data.generated ?? 0);
+          if (createdCount > 0) {
+            // Phase 4 — emailing
+            setUploadModal((p) => ({
+              ...p,
+              phase: "emailing",
+              generated: createdCount,
+              total: res.data.total ?? total,
+              currentName: "",
+              serverMessage: res.data.message || "",
+            }));
+            await delay(900);
+          }
 
           // Phase 5 — done
           setUploadModal((p) => ({
             ...p,
             phase: "done",
-            generated: res.data.generated ?? total,
+            generated: createdCount,
+            total: res.data.total ?? total,
+            currentName: "",
+            serverMessage: res.data.message || "",
           }));
 
-          setProgress({ generated: res.data.generated, total: res.data.total });
-          setUploadStatus(`✅ ${res.data.message}`);
+          setProgress({ generated: createdCount, total: res.data.total ?? total });
+          setUploadStatus(`${res.data.statusIcon || "✅"} ${res.data.message}`);
+          setMetrics((prev) => ({
+            ...prev,
+            remaining:
+              res.data.creditsAvailable !== undefined
+                ? res.data.creditsAvailable
+                : Math.max(0, (prev.remaining || 0) - createdCount),
+            generated:
+              res.data.creditsUsed !== undefined
+                ? res.data.creditsUsed
+                : (prev.generated || 0) + createdCount,
+            generatedThisPeriod: (prev.generatedThisPeriod || 0) + createdCount,
+          }));
+          window.dispatchEvent(new CustomEvent("schoolAdminCreditsUpdated"));
+          setRefreshTrigger((t) => t + 1);
         } catch (err) {
           console.error("Upload error:", err.response?.data || err.message);
           setUploadModal({
@@ -718,7 +799,10 @@ export default function Dashboard() {
             phase: "idle",
             currentName: "",
           });
-          setUploadStatus("❌ Upload failed. Check console for details.");
+          setUploadStatus(
+            `❌ ${err.response?.data?.message || "Upload failed. Check console for details."}`,
+          );
+          setRefreshTrigger((t) => t + 1);
         }
       },
       error: (err) => {
@@ -737,7 +821,6 @@ export default function Dashboard() {
       currentName: "",
     });
     setSelectedFile(null);
-    setUploadStatus("");
     setCreditError("");
   };
 
@@ -780,86 +863,93 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="p-6 bg-gray-50 min-h-screen font-poppins">
+    <div className="p-3 sm:p-5 lg:p-6 bg-gray-50 min-h-screen font-poppins min-w-0">
       {/* 🔒 Blur overlay */}
       <UploadOverlay modal={uploadModal} onClose={handleModalClose} />
       {/* Header & Range Selector */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
-        <h2 className="text-2xl font-bold text-gray-800">Overview</h2>
-        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <button
-            onClick={() => {
-              setIsRefreshing(true);
-              setRefreshTrigger((prev) => prev + 1);
-            }}
-            disabled={isRefreshing}
-            className={`flex items-center gap-2 px-4 py-2 border border-indigo-200 text-indigo-600 rounded-lg transition-colors font-medium bg-white shadow-sm shrink-0 ${isRefreshing ? "opacity-70 cursor-not-allowed" : "hover:bg-indigo-50"}`}
-          >
-            <FiRefreshCw
-              size={18}
-              className={isRefreshing ? "animate-spin" : ""}
-            />
-            {isRefreshing ? "Refreshing..." : "Refresh"}
-          </button>
+      <div className="flex flex-col lg:flex-row lg:items-start justify-between mb-6 gap-3 sm:gap-4">
+        <h2 className="text-xl sm:text-2xl font-bold text-gray-800 shrink-0 lg:pt-1">Overview</h2>
+        <div className="flex flex-col items-stretch sm:items-end gap-2.5 w-full lg:w-auto min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:justify-end">
+            <button
+              onClick={() => {
+                setIsRefreshing(true);
+                setRefreshTrigger((prev) => prev + 1);
+              }}
+              disabled={isRefreshing}
+              className={`flex items-center justify-center gap-2 px-3.5 py-2 border border-indigo-200 text-indigo-600 rounded-lg transition-colors text-sm font-medium bg-white shadow-sm shrink-0 ${isRefreshing ? "opacity-70 cursor-not-allowed" : "hover:bg-indigo-50 cursor-pointer"}`}
+            >
+              <FiRefreshCw
+                size={16}
+                className={isRefreshing ? "animate-spin" : ""}
+              />
+              <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+            </button>
+            <div ref={timeRangeRef} className="relative flex-1 sm:flex-none sm:w-[215px] min-w-[160px]">
+              <button
+                type="button"
+                onClick={() => setTimeRangeDropdownOpen((prev) => !prev)}
+                className={`w-full px-3.5 py-2 bg-white rounded-lg shadow-sm focus:outline-none text-gray-700 cursor-pointer font-medium flex items-center justify-between text-sm transition ${
+                  timeRangeDropdownOpen
+                    ? "border border-indigo-500 ring-2 ring-indigo-300"
+                    : "border border-gray-200 hover:border-gray-300"
+                }`}
+              >
+                <span className="truncate">
+                  {TIME_RANGE_OPTIONS.find((opt) => opt.value === timeRange)?.label || "All Time"}
+                </span>
+                <FiChevronDown
+                  className={`text-gray-500 transition-transform flex-shrink-0 ml-2 ${
+                    timeRangeDropdownOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {timeRangeDropdownOpen && (
+                <div className="absolute right-0 left-0 top-full mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden py-1">
+                  {TIME_RANGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setTimeRange(opt.value);
+                        setTimeRangeDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-sm truncate transition hover:bg-indigo-50 ${
+                        timeRange === opt.value
+                          ? "font-semibold text-indigo-700 bg-indigo-50/70"
+                          : "text-gray-700"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           {timeRange === "custom" && (
-            <div className="flex items-center gap-2 bg-white px-3 py-1.5 border border-gray-200 rounded-lg shadow-sm flex-wrap sm:flex-nowrap">
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                className="bg-transparent focus:outline-none text-gray-700 text-sm cursor-pointer"
-              />
-              <span className="text-gray-400 text-sm">to</span>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                className="bg-transparent focus:outline-none text-gray-700 text-sm cursor-pointer"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white px-3 py-2 border border-gray-200 rounded-lg shadow-sm w-full sm:w-auto max-w-full">
+              <div className="w-full sm:w-[140px] min-w-0">
+                <AdminDatePicker
+                  value={customStart}
+                  onChange={setCustomStart}
+                  placeholder="dd-mm-yyyy"
+                  popupAlign="left"
+                />
+              </div>
+              <span className="text-gray-400 text-xs font-medium text-center shrink-0">to</span>
+              <div className="w-full sm:w-[140px] min-w-0">
+                <AdminDatePicker
+                  value={customEnd}
+                  onChange={setCustomEnd}
+                  placeholder="dd-mm-yyyy"
+                  popupAlign="right"
+                />
+              </div>
             </div>
           )}
-          <div ref={timeRangeRef} className="relative w-full sm:w-[195px] min-w-[195px]">
-            <button
-              type="button"
-              onClick={() => setTimeRangeDropdownOpen((prev) => !prev)}
-              className={`w-full px-4 py-2 bg-white rounded-lg shadow-sm focus:outline-none text-gray-700 cursor-pointer font-medium flex items-center justify-between text-sm transition ${
-                timeRangeDropdownOpen
-                  ? "border border-indigo-500 ring-2 ring-indigo-300"
-                  : "border border-gray-200 hover:border-gray-300"
-              }`}
-            >
-              <span className="truncate">
-                {TIME_RANGE_OPTIONS.find((opt) => opt.value === timeRange)?.label || "All Time"}
-              </span>
-              <FiChevronDown
-                className={`text-gray-500 transition-transform flex-shrink-0 ml-2 ${
-                  timeRangeDropdownOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            {timeRangeDropdownOpen && (
-              <div className="absolute left-0 right-0 top-full mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden py-1">
-                {TIME_RANGE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setTimeRange(opt.value);
-                      setTimeRangeDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-4 py-2.5 text-sm truncate transition hover:bg-indigo-50 ${
-                      timeRange === opt.value
-                        ? "font-semibold text-indigo-700 bg-indigo-50/70"
-                        : "text-gray-700"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       </div>
       {/*For loading effect - 06-08-2026 */}
@@ -870,7 +960,7 @@ export default function Dashboard() {
           {/* Stats cards */}
           <div
             key={`stats-${refreshTrigger}`}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10"
+            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 lg:gap-6 mb-10"
           >
             {stats.map((stat, idx) => (
               <motion.div

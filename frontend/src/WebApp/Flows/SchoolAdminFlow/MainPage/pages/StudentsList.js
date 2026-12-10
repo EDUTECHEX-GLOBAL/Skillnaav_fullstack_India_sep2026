@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from "../../../../../api/axiosInstance";
 import StudentStatusModal from './StudentStatusModal';
 import ConfirmationModal from './ConfirmationModal';
-import { Search, Loader2 } from 'lucide-react';
+import { Search, X, Loader2 } from 'lucide-react';
 
 // ─── Windowed page number builder ────────────────────────────────────────────
 const getPageNumbers = (current, total) => {
@@ -121,9 +121,20 @@ const StudentsList = () => {
             placeholder="Search by name or email"
             className="!mt-0 w-full pl-4 pr-10 py-2 text-sm sm:text-base rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 pointer-events-none flex items-center justify-center">
-            <Search size={18} />
-          </div>
+          {searchTerm ? (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition flex items-center justify-center cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          ) : (
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 pointer-events-none flex items-center justify-center">
+              <Search size={18} />
+            </div>
+          )}
         </div>
       </div>
 

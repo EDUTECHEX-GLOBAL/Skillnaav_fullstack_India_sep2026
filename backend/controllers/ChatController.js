@@ -1,5 +1,6 @@
 // ─── ChatController.js ────────────────────────────────────────────────────────
 const path  = require("path");
+const mongoose = require("mongoose");
 const Chat  = require("../models/webapp-models/ChatModel");
 const Admin = require("../models/webapp-models/adminModel");
 const Internship = require("../models/webapp-models/internshipPostModel");
@@ -382,40 +383,96 @@ const getPartnerUnreadMessages = async (req, res) => {
   }
 };
 
+// Shared helper to mark unread messages as read for a single thread or all threads of a receiver.
+const markChatsReadForReceiver = async ({ internshipId = null, receiverId, roomName }) => {
+  const filter = {
+    receiver: receiverId,
+    readAt: null,
+    isDeleted: { $ne: true },
+  };
+  if (internshipId) {
+    filter.internship = internshipId;
+  }
+
+  const result = await Chat.updateMany(filter, { $set: { readAt: new Date() } });
+  await emitUnreadSummary(receiverId, roomName);
+  return result.modifiedCount || result.nModified || 0;
+};
+
 // PATCH /api/chats/read
 // Body: { internshipId, readerId }
 const markConversationRead = async (req, res) => {
   try {
     const { internshipId, readerId } = req.body;
-    if (!internshipId || !readerId)
-      return res.status(400).json({ error: "internshipId and readerId are required." });
+    if (!internshipId || !readerId || !mongoose.Types.ObjectId.isValid(internshipId)) {
+      return res.status(400).json({ error: "Valid internshipId and readerId are required." });
+    }
+
+    const isAdminString = String(readerId).toLowerCase() === "admin";
+    if (!isAdminString && !mongoose.Types.ObjectId.isValid(readerId)) {
+      return res.status(400).json({ error: "Valid readerId is required." });
+    }
 
     // If reader is an admin, they are reading the primary admin inbox messages
-    const isAdminReader = await Admin.exists({ _id: readerId });
+    const isAdminReader = isAdminString || Boolean(await Admin.exists({ _id: readerId }));
     const targetReceiverId = isAdminReader ? await getAdminId() : readerId;
+    const receiverRoom = isAdminReader ? "admin_notifications" : `partner_${readerId}`;
 
-    const result = await Chat.updateMany(
-      {
-        internship: internshipId,
-        receiver: targetReceiverId,
-        readAt: null,
-        isDeleted: { $ne: true },
-      },
-      { $set: { readAt: new Date() } }
-    );
-
-    const receiverRoom = isAdminReader
-      ? "admin_notifications"
-      : `partner_${readerId}`;
-    await emitUnreadSummary(targetReceiverId, receiverRoom);
+    const modifiedCount = await markChatsReadForReceiver({
+      internshipId,
+      receiverId: targetReceiverId,
+      roomName: receiverRoom,
+    });
 
     return res.status(200).json({
       success: true,
-      modifiedCount: result.modifiedCount || result.nModified || 0,
+      modifiedCount,
     });
   } catch (err) {
     console.error("markConversationRead:", err);
     return res.status(500).json({ error: "Failed to mark messages read.", details: err.message });
+  }
+};
+
+// PATCH /api/chats/read-all/admin
+const markAllAdminConversationsRead = async (_req, res) => {
+  try {
+    const adminId = await getAdminId();
+    const modifiedCount = await markChatsReadForReceiver({
+      receiverId: adminId,
+      roomName: "admin_notifications",
+    });
+
+    return res.status(200).json({
+      success: true,
+      modifiedCount,
+    });
+  } catch (err) {
+    console.error("markAllAdminConversationsRead:", err);
+    return res.status(500).json({ error: "Failed to mark all admin chats read.", details: err.message });
+  }
+};
+
+// PATCH /api/chats/read-all/partner/:partnerId
+const markAllPartnerConversationsRead = async (req, res) => {
+  try {
+    const { partnerId } = req.params;
+    if (!partnerId || !mongoose.Types.ObjectId.isValid(partnerId)) {
+      return res.status(400).json({ error: "Valid partnerId is required." });
+    }
+
+    const modifiedCount = await markChatsReadForReceiver({
+      receiverId: partnerId,
+      roomName: `partner_${partnerId}`,
+    });
+
+    return res.status(200).json({
+      success: true,
+      modifiedCount,
+    });
+  } catch (err) {
+    console.error("markAllPartnerConversationsRead:", err);
+    return res.status(500).json({ error: "Failed to mark all partner chats read.", details: err.message });
   }
 };
 
@@ -429,4 +486,6 @@ module.exports = {
   getAdminUnreadMessages,
   getPartnerUnreadMessages,
   markConversationRead,
+  markAllAdminConversationsRead,
+  markAllPartnerConversationsRead,
 };

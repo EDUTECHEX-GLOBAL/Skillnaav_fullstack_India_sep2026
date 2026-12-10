@@ -1,5 +1,12 @@
 // StipendDetailsModal.jsx
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
+
+const CURRENCY_OPTIONS = [
+  { value: "INR", label: "INR (₹)" },
+  { value: "USD", label: "USD ($)" },
+  { value: "CAD", label: "CAD (C$)" },
+  { value: "EUR", label: "EUR (€)" },
+];
 
 const StipendDetailsModal = ({ visible, onClose, onSubmit }) => {
   const [form, setForm] = useState({
@@ -12,6 +19,25 @@ const StipendDetailsModal = ({ visible, onClose, onSubmit }) => {
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+  const [isCurrencyDropdownOpen, setIsCurrencyDropdownOpen] = useState(false);
+  const currencyDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (
+        currencyDropdownRef.current &&
+        !currencyDropdownRef.current.contains(e.target)
+      ) {
+        setIsCurrencyDropdownOpen(false);
+      }
+    };
+    if (isCurrencyDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isCurrencyDropdownOpen]);
 
   const validateField = (name, value, currency = form.preferredCurrency) => {
     let error = "";
@@ -96,8 +122,9 @@ const StipendDetailsModal = ({ visible, onClose, onSubmit }) => {
     setErrors((prev) => ({ ...prev, [name]: error }));
   };
 
-  const handleCurrencyChange = (e) => {
-    const newCurrency = e.target.value;
+  const handleCurrencyChange = (val) => {
+    const newCurrency = typeof val === "string" ? val : val?.target?.value;
+    if (!newCurrency) return;
     setForm((prev) => ({ ...prev, preferredCurrency: newCurrency }));
     if (touched.ifscOrSwift || form.ifscOrSwift) {
       const error = validateField("ifscOrSwift", form.ifscOrSwift, newCurrency);
@@ -243,21 +270,64 @@ const StipendDetailsModal = ({ visible, onClose, onSubmit }) => {
           </div>
 
           {/* Preferred Currency */}
-          <div>
+          <div className="relative" ref={currencyDropdownRef}>
             <label className="block text-xs font-semibold text-gray-700 mb-1">
               Preferred Currency
             </label>
-            <select
-              name="preferredCurrency"
-              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer"
-              value={form.preferredCurrency}
-              onChange={handleCurrencyChange}
+
+            {/* Top Box */}
+            <button
+              type="button"
+              onClick={() => setIsCurrencyDropdownOpen((prev) => !prev)}
+              className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-gray-700 border rounded-lg outline-none bg-white transition cursor-pointer ${
+                isCurrencyDropdownOpen
+                  ? "border-indigo-500 ring-2 ring-indigo-100"
+                  : "border-gray-300 hover:border-gray-400"
+              }`}
             >
-              <option value="INR">INR (₹)</option>
-              <option value="USD">USD ($)</option>
-              <option value="CAD">CAD (C$)</option>
-              <option value="EUR">EUR (€)</option>
-            </select>
+              <span>
+                {CURRENCY_OPTIONS.find((c) => c.value === form.preferredCurrency)?.label || form.preferredCurrency}
+              </span>
+              <svg
+                className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${
+                  isCurrencyDropdownOpen ? "transform rotate-180 text-indigo-600" : ""
+                }`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {/* Down Box — Exact top box width, strictly bounded, never spills out of the modal */}
+            {isCurrencyDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-50 overflow-hidden py-1">
+                {CURRENCY_OPTIONS.map((opt) => {
+                  const isSelected = form.preferredCurrency === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        handleCurrencyChange(opt.value);
+                        setIsCurrencyDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between cursor-pointer ${
+                        isSelected
+                          ? "bg-indigo-50 text-indigo-700 font-semibold"
+                          : "text-gray-700 hover:bg-gray-50 hover:text-gray-900 font-medium"
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {isSelected && (
+                        <span className="text-indigo-600 text-xs font-bold">✓</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Notes */}

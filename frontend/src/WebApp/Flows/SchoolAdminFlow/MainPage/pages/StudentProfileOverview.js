@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import axios from "../../../../../api/axiosInstance";
 import {
   Search,
+  X,
   Loader2,
   AlertTriangle,
   CheckCircle2,
@@ -119,18 +120,18 @@ function CompletionRing({ pct }) {
 function CompletionBadge({ pct }) {
   if (pct >= 80)
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full whitespace-nowrap">
         <CheckCircle2 size={11} /> On track
       </span>
     );
   if (pct >= 50)
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap">
         <AlertTriangle size={11} /> Needs push
       </span>
     );
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full">
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full whitespace-nowrap">
       <AlertTriangle size={11} /> Stalled
     </span>
   );
@@ -258,10 +259,10 @@ const StudentProfileOverview = () => {
   const completedCount = students.filter((s) => s.completion >= 80).length;
 
   return (
-    <div className="p-4 sm:p-8 bg-white rounded-xl shadow-md font-poppins">
+    <div className="p-3 sm:p-6 lg:p-8 bg-white rounded-xl shadow-md font-poppins min-w-0 w-full">
       {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-5 sm:mb-6 gap-4">
+        <div className="min-w-0">
           <h2 className="text-xl sm:text-2xl font-semibold text-blue-600">
             Profile Completion
           </h2>
@@ -271,7 +272,7 @@ const StudentProfileOverview = () => {
         </div>
 
         {/* Quick stats */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full sm:w-auto">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full lg:w-auto shrink-0">
           {[
             {
               label: "Avg Completion",
@@ -291,18 +292,20 @@ const StudentProfileOverview = () => {
           ].map((s) => (
             <div
               key={s.label}
-              className={`border rounded-lg px-2.5 sm:px-4 py-2 text-center flex-1 sm:flex-none ${s.color}`}
+              className={`border rounded-lg px-2 sm:px-3.5 py-2 text-center min-w-0 flex flex-col items-center justify-center ${s.color}`}
             >
-              <div className="text-lg sm:text-xl font-bold">{s.value}</div>
-              <div className="text-[11px] sm:text-xs mt-0.5 whitespace-nowrap">{s.label}</div>
+              <div className="text-base sm:text-xl font-bold leading-tight">{s.value}</div>
+              <div className="text-[11px] sm:text-xs mt-0.5 leading-tight break-words max-w-full">
+                {s.label}
+              </div>
             </div>
           ))}
         </div>
       </div>
 
       {/* ── Search + filter bar ── */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
-        <div className="relative flex-1">
+      <div className="flex flex-col lg:flex-row gap-3 mb-5">
+        <div className="relative flex-1 min-w-0">
           {/*Add "!mt-0" for alignment - 05-08-2026 */}
           <input
             type="text"
@@ -311,18 +314,29 @@ const StudentProfileOverview = () => {
             placeholder="Search by name or email"
             className="!mt-0 w-full pl-4 pr-10 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
           />
-          <Search
-            size={16}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-400 pointer-events-none"
-          />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          ) : (
+            <Search
+              size={16}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-400 pointer-events-none"
+            />
+          )}
         </div>
 
-        <div className="flex border border-gray-200 rounded-lg overflow-hidden text-sm self-start sm:self-auto w-full sm:w-auto">
+        <div className="flex border border-gray-200 rounded-lg overflow-hidden text-sm self-start lg:self-auto w-full lg:w-auto shrink-0">
           {["all", "stalled", "on-track"].map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`flex-1 sm:flex-none px-3 sm:px-4 py-2 font-medium transition-colors capitalize text-center text-xs sm:text-sm ${
+              className={`flex-1 lg:flex-none px-3 sm:px-4 py-2 font-medium transition-colors capitalize text-center text-xs sm:text-sm whitespace-nowrap ${
                 filter === f
                   ? "bg-blue-600 text-white"
                   : "bg-white text-gray-600 hover:bg-gray-50"
@@ -338,12 +352,61 @@ const StudentProfileOverview = () => {
         </div>
       </div>
 
-      {/* ── Table ── */}
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm text-left border border-blue-200 rounded-lg overflow-hidden">
-          <thead className="bg-pink-100 text-gray-700 text-base font-medium">
+      {/* ── Mobile Card List (< 768px) ── */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="text-center py-8 flex justify-center items-center gap-2 text-blue-500 text-sm">
+            <Loader2 className="animate-spin" size={20} />
+            <span>Loading profiles…</span>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="text-center py-6 text-gray-500 text-sm">
+            No students match your filter.
+          </div>
+        ) : (
+          paginated.map((student) => (
+            <div
+              key={student._id}
+              className="border border-blue-100 rounded-xl p-3.5 bg-white shadow-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <StudentAvatar
+                    src={student.profileImage}
+                    name={student.name}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-sm text-gray-800 truncate">
+                      {student.name || "—"}
+                    </div>
+                    <div className="text-xs text-gray-500 truncate">
+                      {student.email}
+                    </div>
+                  </div>
+                </div>
+                <CompletionBadge pct={student.completion} />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-gray-100">
+                <CompletionRing pct={student.completion} />
+                <button
+                  onClick={() => setSelectedStudent(student)}
+                  className="inline-flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition whitespace-nowrap"
+                >
+                  <Eye size={14} /> View Profile
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* ── Table (>= 768px) ── */}
+      <div className="hidden md:block overflow-x-auto w-full rounded-lg border border-blue-200">
+        <table className="min-w-full text-xs lg:text-sm text-left">
+          <thead className="bg-pink-100 text-gray-700 text-xs lg:text-sm font-medium">
             <tr>
-              <th className="px-6 py-4 border-r border-blue-200">
+              <th className="px-3 py-3 lg:px-5 lg:py-4 border-r border-blue-200 whitespace-nowrap">
                 <button
                   className="flex items-center gap-1"
                   onClick={() => handleSort("name")}
@@ -351,8 +414,8 @@ const StudentProfileOverview = () => {
                   Student <SortIcon col="name" />
                 </button>
               </th>
-              <th className="px-6 py-4 border-r border-blue-200">Email</th>
-              <th className="px-6 py-4 border-r border-blue-200">
+              <th className="px-3 py-3 lg:px-5 lg:py-4 border-r border-blue-200 whitespace-nowrap">Email</th>
+              <th className="px-3 py-3 lg:px-5 lg:py-4 border-r border-blue-200 whitespace-nowrap">
                 <button
                   className="flex items-center gap-1"
                   onClick={() => handleSort("completion")}
@@ -360,8 +423,8 @@ const StudentProfileOverview = () => {
                   Completion <SortIcon col="completion" />
                 </button>
               </th>
-              <th className="px-6 py-4 border-r border-blue-200">Status</th>
-              <th className="px-6 py-4">Actions</th>
+              <th className="px-3 py-3 lg:px-5 lg:py-4 border-r border-blue-200 whitespace-nowrap">Status</th>
+              <th className="px-3 py-3 lg:px-5 lg:py-4 whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -387,36 +450,38 @@ const StudentProfileOverview = () => {
                   className="bg-white border-t border-blue-100 hover:bg-blue-50 transition-colors"
                 >
                   {/* Name + avatar */}
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
+                  <td className="px-3 py-3 lg:px-5 lg:py-4">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <StudentAvatar
                         src={student.profileImage}
                         name={student.name}
                       />
-                      <span className="font-medium text-gray-800">
+                      <span className="font-medium text-gray-800 break-words">
                         {student.name || "—"}
                       </span>
                     </div>
                   </td>
 
                   {/* Email */}
-                  <td className="px-6 py-4 text-gray-600">{student.email}</td>
+                  <td className="px-3 py-3 lg:px-5 lg:py-4 text-gray-600 max-w-[180px] xl:max-w-none truncate" title={student.email}>
+                    {student.email}
+                  </td>
 
                   {/* Completion ring */}
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-3 lg:px-5 lg:py-4 whitespace-nowrap">
                     <CompletionRing pct={student.completion} />
                   </td>
 
                   {/* Badge */}
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-3 lg:px-5 lg:py-4 whitespace-nowrap">
                     <CompletionBadge pct={student.completion} />
                   </td>
 
                   {/* Deep-dive button */}
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-3 lg:px-5 lg:py-4 whitespace-nowrap">
                     <button
                       onClick={() => setSelectedStudent(student)}
-                      className="inline-flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 text-white text-sm px-4 py-1.5 rounded-md transition"
+                      className="inline-flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 text-white text-xs lg:text-sm px-3 lg:px-4 py-1.5 rounded-md transition whitespace-nowrap"
                     >
                       <Eye size={14} /> View Profile
                     </button>
@@ -430,13 +495,13 @@ const StudentProfileOverview = () => {
 
       {/* Pagination */}
       {!loading && totalPages > 1 && (
-        <div className="flex justify-center px-4 py-8 bg-gray-50/50 rounded-b-lg">
-          <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-gray-100/50">
+        <div className="flex justify-center px-2 sm:px-4 py-6 sm:py-8 bg-gray-50/50 rounded-b-lg">
+          <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 bg-white p-1.5 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] border border-gray-100/50 max-w-full">
             {/* Prev */}
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-slate-50 text-slate-500 hover:bg-slate-100 disabled:text-slate-400 disabled:bg-slate-50/50"
+              className="flex items-center gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-slate-50 text-slate-500 hover:bg-slate-100 disabled:text-slate-400 disabled:bg-slate-50/50"
             >
               <svg
                 className="w-4 h-4"

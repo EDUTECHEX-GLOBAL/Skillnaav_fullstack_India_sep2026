@@ -606,6 +606,30 @@ export const validateIndianPinCode = (pin, required = true) => {
 };
 
 /**
+ * Validates a PIN / Postal Code for India or other countries.
+ * Delegates to validateIndianPinCode when country is India (or unset).
+ *
+ * @param {string} postalCode
+ * @param {string} country
+ * @param {boolean} required
+ * @returns {string} Error message string if invalid, or "" if valid.
+ */
+export const validatePostalCode = (postalCode, country = "India", required = true) => {
+  const effectiveCountry = (country && String(country).trim()) || "India";
+  if (effectiveCountry.toLowerCase() === "india") {
+    return validateIndianPinCode(postalCode, required);
+  }
+  if (!postalCode || !String(postalCode).trim()) {
+    return required ? "Postal code is required." : "";
+  }
+  const cleaned = String(postalCode).trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9\s-]{2,9}$/.test(cleaned)) {
+    return "Please enter a valid postal code (3-10 characters).";
+  }
+  return "";
+};
+
+/**
  * Extracts clean 6-digit PIN code from any input string.
  *
  * @param {string} pin
@@ -673,9 +697,18 @@ export const validateContactPhone = (phone, country = "India") => {
   }
 
   const digits = raw.replace(/\D/g, "");
-  if (country === "India") {
+  if (String(country || "India").trim().toLowerCase() === "india") {
+    const cleaned = raw.replace(/[\s()-]/g, "");
+    if (cleaned.indexOf("+", 1) !== -1) {
+      return "Invalid '+' placement in phone number.";
+    }
+    if (cleaned.startsWith("+") && !cleaned.startsWith("+91")) {
+      return "Only Indian mobile numbers (+91) are allowed.";
+    }
     let coreDigits = digits;
-    if (coreDigits.startsWith("91") && coreDigits.length === 12) {
+    if (cleaned.startsWith("+91")) {
+      coreDigits = digits.slice(2);
+    } else if (coreDigits.startsWith("91") && coreDigits.length === 12) {
       coreDigits = coreDigits.slice(2);
     } else if (coreDigits.startsWith("0") && coreDigits.length === 11) {
       coreDigits = coreDigits.slice(1);
@@ -693,4 +726,106 @@ export const validateContactPhone = (phone, country = "India") => {
   }
   return "";
 };
+
+/**
+ * Validates instructor availability weekdays, overall start/end time, and preferable time slots.
+ *
+ * @param {object} params
+ * @param {number} params.availableDaysCount
+ * @param {string} params.availStart - "HH:MM"
+ * @param {string} params.availEnd - "HH:MM"
+ * @param {Array<{start?: string, end?: string}>} params.prefSlots
+ * @returns {{ valid: boolean, weekdaysError: string, startError: string, endError: string, slotErrors: Array<{start?: string, end?: string}>, summaryError: string }}
+ */
+export const validateInstructorAvailability = ({
+  availableDaysCount = 0,
+  availStart = "",
+  availEnd = "",
+  prefSlots = [],
+}) => {
+  let weekdaysError = "";
+  let startError = "";
+  let endError = "";
+  const slots = Array.isArray(prefSlots) ? prefSlots : [];
+  const slotErrors = slots.map(() => ({}));
+
+  if (availableDaysCount <= 0) {
+    weekdaysError = "Please select at least one available weekday.";
+  }
+
+  if (!availStart) {
+    startError = "Please select an overall Start Time.";
+  }
+
+  if (!availEnd) {
+    endError = "Please select an overall End Time.";
+  } else if (availStart && availEnd <= availStart) {
+    endError = `End Time (${availEnd}) must be after Start Time (${availStart}).`;
+  }
+
+  const completeSlots = [];
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i] || {};
+    const slotStart = String(s.start || "").trim();
+    const slotEnd = String(s.end || "").trim();
+
+    if (!slotStart && !slotEnd) continue;
+
+    if (slotStart && !slotEnd) {
+      slotErrors[i].end = `Slot ${i + 1}: Select an end time.`;
+      continue;
+    }
+    if (!slotStart && slotEnd) {
+      slotErrors[i].start = `Slot ${i + 1}: Select a start time.`;
+      continue;
+    }
+
+    if (!(slotStart < slotEnd)) {
+      slotErrors[i].end = `Slot ${i + 1}: End time (${slotEnd}) must be after Start time (${slotStart}).`;
+      continue;
+    }
+
+    if (availStart && slotStart < availStart) {
+      slotErrors[i].start = `Slot ${i + 1}: Start (${slotStart}) must be on or after overall Start Time (${availStart}).`;
+    }
+    if (availEnd && slotEnd > availEnd) {
+      slotErrors[i].end = `Slot ${i + 1}: End (${slotEnd}) must be on or before overall End Time (${availEnd}).`;
+    }
+
+    if (!slotErrors[i].start && !slotErrors[i].end) {
+      completeSlots.push({ start: slotStart, end: slotEnd, idx: i });
+    }
+  }
+
+  const sorted = [...completeSlots].sort((a, b) => a.start.localeCompare(b.start));
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].start < sorted[i - 1].end) {
+      const curIdx = sorted[i].idx;
+      const prevIdx = sorted[i - 1].idx;
+      if (!slotErrors[curIdx].start) {
+        slotErrors[curIdx].start = `Slot ${curIdx + 1} overlaps with Slot ${prevIdx + 1} (${sorted[i - 1].start}–${sorted[i - 1].end}).`;
+      }
+    }
+  }
+
+  let summaryError = weekdaysError || startError || endError;
+  if (!summaryError) {
+    for (const se of slotErrors) {
+      if (se.start || se.end) {
+        summaryError = se.start || se.end;
+        break;
+      }
+    }
+  }
+
+  return {
+    valid: !summaryError,
+    weekdaysError,
+    startError,
+    endError,
+    slotErrors,
+    summaryError,
+  };
+};
+
 

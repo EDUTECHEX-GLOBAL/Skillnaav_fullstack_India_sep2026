@@ -2,10 +2,41 @@ import React, { useState, useEffect, useMemo } from "react";
 import axios from "../../../../api/axiosInstance";
 import Modal from "react-modal";
 import { ClipLoader } from "react-spinners";
-import { CSVLink } from "react-csv";
-import { Download } from "lucide-react";
+import { Download, Loader2, X } from "lucide-react";
 
 Modal.setAppElement("#root");
+
+const csvCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+
+const exportStipendsCSV = (rows, internshipTitle) => {
+  if (!rows.length) return;
+  const headers = [
+    "Account Name",
+    "Account Number",
+    "IFSC / SWIFT",
+    "Preferred Currency",
+    "Submitted",
+  ];
+  const csvRows = rows.map((s) => [
+    s.bankAccountName || "",
+    s.bankAccountNumber ? `****${s.bankAccountNumber.slice(-4)}` : "",
+    s.ifscOrSwift || "",
+    s.preferredCurrency || "",
+    s.submittedAt ? new Date(s.submittedAt).toLocaleString() : "",
+  ]);
+  const csv = [headers, ...csvRows]
+    .map((r) => r.map(csvCell).join(","))
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `stipends-${internshipTitle || "export"}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
 
 /* ---------------- Utils ---------------- */
 const formatDateRange = (start, end) => {
@@ -40,6 +71,7 @@ const StipendDetails = () => {
   // ── Modal state ───────────────────────────────────────────────────────────
   const [stipends,           setStipends]           = useState([]);
   const [loadingStipends,    setLoadingStipends]    = useState(false);
+  const [exportingCsv,       setExportingCsv]       = useState(false);
   const [modalIsOpen,        setModalIsOpen]        = useState(false);
   const [selectedInternship, setSelectedInternship] = useState(null);
   const [error,              setError]              = useState(null);
@@ -109,7 +141,19 @@ const StipendDetails = () => {
     setModalIsOpen(false);
     setSelectedInternship(null);
     setStipends([]);
+    setExportingCsv(false);
     setError(null);
+  };
+
+  const handleExportCSV = async () => {
+    if (exportingCsv || filtered.length === 0 || loadingStipends) return;
+    setExportingCsv(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      exportStipendsCSV(filtered, selectedInternship?.jobTitle);
+    } finally {
+      setExportingCsv(false);
+    }
   };
 
   /* ── Modal filter + pagination (client-side) ─────────────────────────────*/
@@ -150,10 +194,12 @@ const StipendDetails = () => {
           />
           {listSearch && (
             <button
+              type="button"
               onClick={() => setListSearch("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-lg leading-none"
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
             >
-              ×
+              <X size={16} />
             </button>
           )}
         </div>
@@ -313,14 +359,24 @@ const StipendDetails = () => {
                   : "N/A"}
               </p>
             </div>
-            <CSVLink
-              data={filtered}
-              filename={`stipends-${selectedInternship?.jobTitle}.csv`}
-              className="w-full flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white rounded-xl sm:rounded-lg font-semibold text-base sm:text-sm min-h-[50px] sm:min-h-0 py-3.5 sm:py-3 px-5 shadow-sm hover:shadow transition-all"
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={filtered.length === 0 || loadingStipends || exportingCsv}
+              className="w-full flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl sm:rounded-lg font-semibold text-base sm:text-sm min-h-[50px] sm:min-h-0 py-3.5 sm:py-3 px-5 shadow-sm hover:shadow transition-all cursor-pointer"
             >
-              <Download size={18} className="shrink-0" />
-              <span>Export CSV</span>
-            </CSVLink>
+              {exportingCsv ? (
+                <>
+                  <Loader2 size={18} className="shrink-0 animate-spin" />
+                  <span>Exporting...</span>
+                </>
+              ) : (
+                <>
+                  <Download size={18} className="shrink-0" />
+                  <span>Export CSV</span>
+                </>
+              )}
+            </button>
           </div>
 
           {/* Error */}
@@ -331,12 +387,24 @@ const StipendDetails = () => {
           )}
 
           {/* Modal Search */}
-          <input
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search account name, IFSC, number"
-            className="w-full mb-4 px-4 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-          />
+          <div className="relative mb-4">
+            <input
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Search account name, IFSC, number"
+              className="!mt-0 w-full pl-4 pr-9 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(""); setPage(1); }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
 
           {/* Table */}
           {loadingStipends ? (

@@ -56,7 +56,7 @@ const step2ValidationSchema = Yup.object({
     .max(60, "University or Company name cannot exceed 60 characters")
     .matches(/^[A-Za-z]/, "University or Company name must start with a letter")
     .matches(
-      /^[A-Za-z][A-Za-z0-9\s.,'&/()\-]*$/,
+      /^[A-Za-z][A-Za-z0-9\s.,'&/()-]*$/,
       "University or Company name can only contain letters, numbers, spaces, and basic punctuation (&, ., ,, ', -, /)"
     ),
   institutionId: Yup.string()
@@ -150,7 +150,7 @@ const PartnerSignUpFlow = () => {
       });
 
       if (check.data.exists) {
-        setErrorMessage(check.data.message || "Partner already registered.");
+        setErrorMessage(check.data.message || "Email already registered.");
         setSubmitting(false);
         return;
       }

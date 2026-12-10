@@ -1,5 +1,5 @@
 // services/certificateGenerator.js
-const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3");
+const { S3Client, PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
 const crypto = require("crypto");
 
 const AWS_REGION = process.env.AWS_REGION || "us-west-1";
@@ -43,16 +43,39 @@ async function generateAndUploadCertificate({
     let base64Image = "";
     if (backgroundImageUrl) {
         try {
-            // Fetch the image as buffer to avoid CORS in puppeteer
-            // (Assuming Node 18+ native fetch or we can just require node-fetch if needed. Let's use native fetch)
-            const response = await globalThis.fetch(backgroundImageUrl);
-            if (response.ok) {
-                const arrayBuffer = await response.arrayBuffer();
-                const buffer = Buffer.from(arrayBuffer);
-                const mimeType = response.headers.get("content-type") || "image/png";
+            let buffer = null;
+            let mimeType = "image/png";
+
+            // If stored in S3, use GetObjectCommand directly for fast, reliable retrieval
+            if (backgroundImageUrl.includes(AWS_IMAGE_BUCKET) || backgroundImageUrl.includes("s3.")) {
+                try {
+                    const parsedUrl = new URL(backgroundImageUrl);
+                    const s3Key = decodeURIComponent(parsedUrl.pathname.replace(/^\//, ""));
+                    const s3Res = await s3.send(new GetObjectCommand({
+                        Bucket: AWS_IMAGE_BUCKET,
+                        Key: s3Key,
+                    }));
+                    const bytes = await s3Res.Body.transformToByteArray();
+                    buffer = Buffer.from(bytes);
+                    mimeType = s3Res.ContentType || (s3Key.endsWith(".jpg") || s3Key.endsWith(".jpeg") ? "image/jpeg" : "image/png");
+                } catch (s3Err) {
+                    console.warn("Direct S3 getObject failed, falling back to fetch:", s3Err.message);
+                }
+            }
+
+            if (!buffer) {
+                const response = await globalThis.fetch(backgroundImageUrl, { signal: AbortSignal.timeout(8000) });
+                if (response.ok) {
+                    const arrayBuffer = await response.arrayBuffer();
+                    buffer = Buffer.from(arrayBuffer);
+                    mimeType = response.headers.get("content-type") || "image/png";
+                } else {
+                    console.warn("Failed to fetch certificate background image:", backgroundImageUrl);
+                }
+            }
+
+            if (buffer) {
                 base64Image = `data:${mimeType};base64,${buffer.toString("base64")}`;
-            } else {
-                console.warn("Failed to fetch certificate background image:", backgroundImageUrl);
             }
         } catch (err) {
             console.error("Error fetching background image for certificate:", err);
@@ -212,7 +235,15 @@ async function generateAndUploadCertificate({
     try {
         const page = await browser.newPage();
         await page.setViewport({ width: 1120, height: 792, deviceScaleFactor: 2 });
-        await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+        await page.setContent(htmlContent, { waitUntil: 'domcontentloaded', timeout: 15000 });
+
+        // Wait briefly for fonts if available without blocking indefinitely
+        await page.evaluate(() => {
+            return Promise.race([
+                document.fonts ? document.fonts.ready : Promise.resolve(),
+                new Promise(resolve => setTimeout(resolve, 2000))
+            ]);
+        }).catch(() => {});
 
         const pdfBuffer = await page.pdf({
             width: '1120px',

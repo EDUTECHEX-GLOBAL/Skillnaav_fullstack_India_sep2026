@@ -90,9 +90,25 @@ const getProfileImageUrl = (profileImage) => {
   return `${baseUrl}/uploads/${normalizedImage}`;
 };
 
+function formatDob(val) {
+  if (!val) return '';
+  const str = String(val).trim();
+  const isoDateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = isoDateOnly
+    ? new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3]))
+    : new Date(str);
+  if (Number.isNaN(date.getTime())) return str;
+  return date.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 function displayValue(key, val) {
   // profileImage is handled separately — never render raw string here
   if (key === 'profileImage') return null;
+  if (key === 'dob') return formatDob(val);
   if (Array.isArray(val)) return val.join(', ');
   if (val === true)  return 'Yes';
   if (val === false) return 'No';

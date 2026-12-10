@@ -252,17 +252,18 @@ const InternshipCard = React.memo(
     const internshipId = _id || id;
     const finalTitle = jobTitle || title || "Untitled";
     const finalCompany = companyName || company || "";
-    const finalType = internshipType || intType || "";
-    const finalMode = internshipMode || intMode || "";
+    const finalType = (internshipType || intType || compensationDetails?.type || "").toUpperCase();
+    const finalMode = (internshipMode || intMode || "").toUpperCase();
     const finalImg = image || imgUrl || companyLogo || "";
 
     const stipendLabel = useMemo(() => {
       if (!compensationDetails) return null;
       const { type, amount, currency } = compensationDetails;
-      if (type === "FREE" || !amount) return null;
-      const raw = `${currency || ""} ${Number(amount).toLocaleString()}`.trim();
+      const normType = String(type || finalType || "").toUpperCase();
+      if (normType === "FREE" || !amount) return null;
+      const raw = `${currency || "INR"} ${Number(amount).toLocaleString()}`.trim();
       return raw.length > 13 ? raw.slice(0, 12) + "…" : raw;
-    }, [compensationDetails]);
+    }, [compensationDetails, finalType]);
 
     const typePill =
       finalType === "PAID"
@@ -272,14 +273,21 @@ const InternshipCard = React.memo(
             color: "#166534",
             border: "#BBF7D0",
           }
-        : finalType === "FREE"
+        : finalType === "STIPEND"
           ? {
-              label: "🆓 Free",
-              bg: "#FEF3C7",
-              color: "#92400E",
-              border: "#FDE68A",
+              label: `💵 ${stipendLabel || "Stipend"}`,
+              bg: "#EFF6FF",
+              color: "#1D4ED8",
+              border: "#BFDBFE",
             }
-          : null;
+          : finalType === "FREE"
+            ? {
+                label: "🆓 Free",
+                bg: "#FEF3C7",
+                color: "#92400E",
+                border: "#FDE68A",
+              }
+            : null;
 
     const modePill =
       finalMode === "ONLINE"
@@ -312,6 +320,7 @@ const InternshipCard = React.memo(
         internshipType: finalType,
         internshipMode: finalMode,
         location,
+        compensationDetails,
       });
     }, [
       onClick,
@@ -322,6 +331,7 @@ const InternshipCard = React.memo(
       finalType,
       finalMode,
       location,
+      compensationDetails,
     ]);
 
     const handleInfo = useCallback(

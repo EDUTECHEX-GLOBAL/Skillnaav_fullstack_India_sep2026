@@ -1,5 +1,5 @@
 // Chatview.js
-import React, { useState, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { PaginationBar } from "./Internshiplistview";
 import {
   S,
@@ -13,6 +13,7 @@ import {
   IconSend,
   IconEmptyChat,
   PAID_PILL,
+  STIPEND_PILL,
   FREE_PILL,
   MODE_PILL,
   ACTIVE_DOT,
@@ -561,6 +562,8 @@ const ChatView = ({
   );
 
   const canSend = (input.trim() || pendingFiles?.length > 0) && !sending;
+  const displayMsgCount =
+    (msgTotalPages || 1) > 1 ? (msgTotalCount || messages.length) : messages.length;
 
   return (
     <>
@@ -608,20 +611,45 @@ const ChatView = ({
                     .join(" · ")}
                 </p>
                 <div style={S.pillRow}>
-                  {selected.intType && (
-                    <span
-                      style={
-                        selected.intType === "PAID" ? PAID_PILL : FREE_PILL
-                      }
-                    >
-                      {selected.intType === "PAID" ? "Paid" : "Free"}
-                    </span>
-                  )}
+                  {(() => {
+                    const normType = String(
+                      selected.intType || selected.compensationDetails?.type || ""
+                    ).toUpperCase();
+                    if (!normType) return null;
+                    const isPaid = normType === "PAID";
+                    const isStipend = normType === "STIPEND";
+                    const amount = selected.compensationDetails?.amount;
+                    const currency = selected.compensationDetails?.currency || "INR";
+                    const frequency = selected.compensationDetails?.frequency
+                      ? ` / ${String(selected.compensationDetails.frequency).toLowerCase().replace(/_/g, " ")}`
+                      : "";
+
+                    let pillText = "Free";
+                    if (isPaid) {
+                      pillText = amount ? `Paid • ${currency} ${amount}${frequency}` : "Paid";
+                    } else if (isStipend) {
+                      pillText = amount ? `Stipend • ${currency} ${amount}${frequency}` : "Stipend";
+                    }
+
+                    return (
+                      <span
+                        style={
+                          isPaid
+                            ? PAID_PILL
+                            : isStipend
+                              ? STIPEND_PILL
+                              : FREE_PILL
+                        }
+                      >
+                        {pillText}
+                      </span>
+                    );
+                  })()}
                   {selected.intMode && (
                     <span style={MODE_PILL}>
-                      {selected.intMode === "ONLINE"
+                      {String(selected.intMode).toUpperCase() === "ONLINE"
                         ? "Online"
-                        : selected.intMode === "OFFLINE"
+                        : String(selected.intMode).toUpperCase() === "OFFLINE"
                           ? "Offline"
                           : "Hybrid"}
                     </span>
@@ -636,10 +664,10 @@ const ChatView = ({
 
             {/* Right: msg count + info toggle */}
             <div style={S.headerRight}>
-              {msgTotalCount > 0 && (
+              {displayMsgCount > 0 && (
                 <div style={S.msgCount}>
                   <span style={S.msgCountText}>
-                    {msgTotalCount} msg{msgTotalCount !== 1 ? "s" : ""}
+                    {displayMsgCount} msg{displayMsgCount !== 1 ? "s" : ""}
                   </span>
                 </div>
               )}

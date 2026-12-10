@@ -806,7 +806,13 @@ function buildAssessmentReviewPayload(assessment) {
           : selectedIndex !== null && correctIndex >= 0
             ? selectedIndex === correctIndex
             : false,
-      explanation: question.explanation || null,
+      explanation:
+        question.explanation &&
+        !/^AI generated/i.test(String(question.explanation).trim())
+          ? String(question.explanation).trim()
+          : correctIndex >= 0 && question.options?.[correctIndex]
+            ? `The correct answer is "${question.options[correctIndex]}" because it accurately satisfies the technical principles and implementation requirements for ${question.metadata?.domain || detail?.domain || 'this topic'}.`
+            : question.explanation || null,
       domain: detail?.domain || question.metadata?.domain || "general",
       difficulty: detail?.difficulty || question.metadata?.difficulty || null,
       timeSpentSeconds: timing?.timeSpentSeconds || null,

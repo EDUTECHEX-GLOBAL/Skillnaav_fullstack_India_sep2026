@@ -17,6 +17,8 @@ const OfferLetter              = require('../../models/webapp-models/offerLetter
 const Internship               = require('../../models/webapp-models/internshipPostModel');
 const IssuedCertificate        = require('../../models/webapp-models/issuedCertificateModel');
 const Attendance               = require('../../models/webapp-models/AttendanceModel');
+const Notification             = require('../../models/webapp-models/NotificationModel');
+const notifyUser               = require('../../utils/notifyUser');
 const { generateAndUploadCertificate } = require('../../services/certificateGenerator');
 const nodemailer = require('nodemailer');
 
@@ -221,42 +223,49 @@ router.put('/close', async (req, res) => {
               await issuedCert.save();
               console.log(`[CertGen] ✅ Certificate saved for ${student.email}`);
 
-              // ── Send email notification ─────────────────────────────────
+              // ── Send email notification & in-app notification ─────────────
               try {
-                if (process.env.BREVO_SMTP_LOGIN && process.env.BREVO_SMTP_KEY) {
-                  const transporter = nodemailer.createTransport({
-                    host:   'smtp-relay.brevo.com',
-                    port:   2525,
-                    secure: false,
-                    auth: {
-                      user: process.env.BREVO_SMTP_LOGIN,
-                      pass: process.env.BREVO_SMTP_KEY
-                    }
-                  });
+                const verifyUrl = `${process.env.FRONTEND_URL || 'https://www.edutechex.com'}/verify/${certData.certificateId}`;
+                const subject = `Your Internship Certificate is Ready — ${internship.jobTitle || 'Internship'}`;
+                const emailHtml = `
+                  <div style="text-align: left; line-height: 1.6;">
+                    <h2 style="color: #4f46e5; margin-top: 0; font-size: 20px;">🎉 Congratulations, ${student.name || 'Student'}!</h2>
+                    <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                      You have successfully completed your internship: <strong>${internship.jobTitle || 'Internship'}</strong> at <strong>${internship.companyName || 'Company'}</strong>.
+                    </p>
+                    <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                      Your internship completion certificate has been officially issued and verified.
+                    </p>
+                    <div style="text-align: center; margin: 25px 0;">
+                      <a href="${certData.pdfUrl}" target="_blank" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; display: inline-block;">
+                        Download Certificate (PDF)
+                      </a>
+                    </div>
+                    <p style="margin: 12px 0; font-size: 13px; color: #6b7280;">
+                      Verify Certificate: <a href="${verifyUrl}" style="color: #4f46e5; word-break: break-all;">${verifyUrl}</a>
+                    </p>
+                    <p style="margin: 12px 0 0; color: #4b5563; font-size: 14px;">
+                      Best regards,<br/><strong>The Edutechex Team</strong>
+                    </p>
+                  </div>
+                `;
 
-                  const verifyUrl = `${process.env.FRONTEND_URL || 'https://www.edutechex.com'}/verify/${certData.certificateId}`;
-
-                  await transporter.sendMail({
-                    from:    process.env.EMAIL_FROM    || process.env.BREVO_SMTP_LOGIN,
-                    to:      student.email,
-                    replyTo: process.env.EMAIL_REPLY_TO,
-                    subject: `Your Internship Certificate is Ready — ${internship.jobTitle || 'Internship'}`,
-                    html: `
-                      <p>Hi ${student.name},</p>
-                      <p>Congratulations on completing your internship: 
-                         <strong>${internship.jobTitle || 'Internship'}</strong> 
-                         at ${internship.companyName || 'Company'}.</p>
-                      <p>Your certificate is now available.</p>
-                      <p><a href="${certData.pdfUrl}">Download your Certificate</a></p>
-                      <p>Verify your certificate here: <a href="${verifyUrl}">${verifyUrl}</a></p>
-                      <p>Best regards,<br>Edutechex Team</p>
-                    `
-                  });
-
-                  console.log(`[CertGen] 📧 Email sent to ${student.email}`);
-                }
+                await notifyUser(student.email, subject, emailHtml);
+                console.log(`[CertGen] 📧 Email sent to ${student.email}`);
               } catch (mailErr) {
                 console.error(`[CertGen] Email failed for ${student.email}:`, mailErr.message);
+              }
+
+              try {
+                await Notification.create({
+                  studentId: student._id,
+                  title: 'Certificate Issued!',
+                  message: `Congratulations! Your certificate for "${internship.jobTitle || 'Internship'}" has been issued.`,
+                  link: certData.pdfUrl,
+                  type: 'certificate'
+                });
+              } catch (notifErr) {
+                console.error(`[CertGen] Notification failed:`, notifErr.message);
               }
 
             } catch (err) {
@@ -379,6 +388,52 @@ router.post('/reissue-certificates', async (req, res) => {
         });
         await issuedCert.save();
         issued++;
+
+        // ── Send email notification & in-app notification ─────────────
+        try {
+          const verifyUrl = `${process.env.FRONTEND_URL || 'https://www.edutechex.com'}/verify/${certData.certificateId}`;
+          const subject = `Your Internship Certificate is Ready — ${internship.jobTitle || 'Internship'}`;
+          const emailHtml = `
+            <div style="text-align: left; line-height: 1.6;">
+              <h2 style="color: #4f46e5; margin-top: 0; font-size: 20px;">🎉 Congratulations, ${offer.studentId.name || 'Student'}!</h2>
+              <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                You have successfully completed your internship: <strong>${internship.jobTitle || 'Internship'}</strong> at <strong>${internship.companyName || 'Company'}</strong>.
+              </p>
+              <p style="margin: 12px 0; color: #374151; font-size: 15px;">
+                Your internship completion certificate has been officially issued and verified.
+              </p>
+              <div style="text-align: center; margin: 25px 0;">
+                <a href="${certData.pdfUrl}" target="_blank" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; display: inline-block;">
+                  Download Certificate (PDF)
+                </a>
+              </div>
+              <p style="margin: 12px 0; font-size: 13px; color: #6b7280;">
+                Verify Certificate: <a href="${verifyUrl}" style="color: #4f46e5; word-break: break-all;">${verifyUrl}</a>
+              </p>
+              <p style="margin: 12px 0 0; color: #4b5563; font-size: 14px;">
+                Best regards,<br/><strong>The Edutechex Team</strong>
+              </p>
+            </div>
+          `;
+
+          await notifyUser(offer.studentId.email, subject, emailHtml);
+          console.log(`[CertGen] 📧 Email sent to ${offer.studentId.email}`);
+        } catch (mailErr) {
+          console.error(`[CertGen] Email failed for ${offer.studentId.email}:`, mailErr.message);
+        }
+
+        try {
+          await Notification.create({
+            studentId: offer.studentId._id,
+            title: 'Certificate Issued!',
+            message: `Congratulations! Your certificate for "${internship.jobTitle || 'Internship'}" has been issued.`,
+            link: certData.pdfUrl,
+            type: 'certificate'
+          });
+        } catch (notifErr) {
+          console.error(`[CertGen] Notification failed:`, notifErr.message);
+        }
+
         results.push({ student: offer.studentId.email, status: 'issued', percent: attendancePercent });
       } catch (err) {
         results.push({ student: offer.studentId.email, status: 'error', error: err.message });

@@ -103,6 +103,41 @@ exports.createMockInterviews = async (req, res) => {
       }
     }
 
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const toDateKey = (val) => {
+      if (!val) return "";
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return "";
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    const existingMap = new Map(existing.map((ext) => [String(ext._id), ext]));
+
+    for (const mi of mockInterviews) {
+      if (!mi.date) {
+        return res.status(400).json({ error: "Mock interview date is required" });
+      }
+      const parsedMiDate = new Date(mi.date);
+      if (isNaN(parsedMiDate.getTime())) {
+        return res.status(400).json({ error: "Invalid mock interview date" });
+      }
+      const miDateNormalized = new Date(parsedMiDate);
+      miDateNormalized.setHours(0, 0, 0, 0);
+
+      const ext = mi._id ? existingMap.get(String(mi._id)) : null;
+      const isDateChanged = !ext || toDateKey(ext.date) !== toDateKey(mi.date);
+      if (isDateChanged && miDateNormalized < todayStart) {
+        return res.status(400).json({
+          error: "Mock interview date cannot be in the past. Please choose today or a future date.",
+        });
+      }
+    }
+
     const saved = [];
     for (const mi of mockInterviews) {
       if (mi._id) {
@@ -131,14 +166,16 @@ exports.getMockInterviewsByInternship = async (req, res) => {
   try {
     const { internshipId } = req.params;
     const mockInterviews = await MockInterview.find({ internshipId }).sort({ weekNumber: 1 });
-    
-    for (const mi of mockInterviews) {
-      if (!mi.questions || mi.questions.length === 0) {
-        mi.questions = await generateMockQuestions(mi, mockInterviews);
-        await mi.save();
-      }
-    }
-    
+
+    await Promise.all(
+      mockInterviews.map(async (mi) => {
+        if (!mi.questions || mi.questions.length === 0) {
+          mi.questions = await generateMockQuestions(mi, mockInterviews);
+          await mi.save();
+        }
+      })
+    );
+
     res.status(200).json(mockInterviews);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -656,6 +693,19 @@ exports.updateMockInterview = async (req, res) => {
     const { date, startTime, endTime } = req.body;
     if (!date) {
       return res.status(400).json({ error: "Date is required" });
+    }
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const parsedDate = new Date(date);
+    if (isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ error: "Invalid date format" });
+    }
+    const normalizedDate = new Date(parsedDate);
+    normalizedDate.setHours(0, 0, 0, 0);
+    if (normalizedDate < todayStart) {
+      return res.status(400).json({
+        error: "Mock interview date cannot be in the past. Please choose today or a future date.",
+      });
     }
     const updated = await MockInterview.findByIdAndUpdate(
       id,

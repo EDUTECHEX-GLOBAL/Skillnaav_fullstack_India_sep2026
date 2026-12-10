@@ -71,7 +71,7 @@ const UserAttendance = () => {
           <p className="text-gray-500 font-medium">No active internships found to track attendance.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 w-full min-w-0">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 w-full min-w-0">
           {acceptedOffers.map((offer) => {
             const iid = typeof offer.internshipId === "object" && offer.internshipId !== null
                 ? offer.internshipId._id || String(offer.internshipId)
@@ -321,22 +321,22 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
 
       {/* MODAL FOR OTP AND HISTORY */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-50 p-3 sm:p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col font-poppins relative animate-fadeIn">
             
             {/* Modal Header */}
-            <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50 rounded-t-xl shrink-0">
-               <div>
-                 <h3 className="text-lg font-bold text-gray-800">{job?.internshipTitle || internshipTitle}</h3>
-                 <p className="text-sm font-semibold text-gray-500">Attendance Details</p>
+            <div className="p-4 sm:p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50 rounded-t-xl shrink-0">
+               <div className="min-w-0 pr-3">
+                 <h3 className="text-base sm:text-lg font-bold text-gray-800 truncate sm:whitespace-normal">{job?.internshipTitle || internshipTitle}</h3>
+                 <p className="text-xs sm:text-sm font-semibold text-gray-500">Attendance Details</p>
                </div>
-               <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-200 text-gray-600 hover:bg-gray-300 transition-colors">
+               <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-200 text-gray-600 hover:bg-gray-300 transition-colors shrink-0">
                   <FontAwesomeIcon icon={faTimes} />
                </button>
             </div>
             
             {/* Modal Body (Scrollable) */}
-            <div className="p-6 overflow-y-auto custom-scrollbar flex-grow bg-white rounded-b-xl">
+            <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar flex-grow bg-white rounded-b-xl">
               
               {/* CERTIFICATE BANNER — shown at top of modal when schedule is closed */}
               {data?.isScheduleClosed && (
@@ -386,7 +386,7 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
               )}
 
               {/* Detailed Progress */}
-              <div className="mb-8 bg-gray-50 p-5 rounded-xl border border-gray-200 shadow-sm">
+              <div className="mb-8 bg-gray-50 p-4 sm:p-5 rounded-xl border border-gray-200 shadow-sm">
                 <div className="flex justify-between items-end mb-2">
                   <div>
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Attendance Rate</p>
@@ -406,8 +406,8 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
                 </div>
                 
                 <div className="flex justify-between items-center text-sm font-semibold">
-                  <span className="text-gray-500">Minimum Required: <span className="text-gray-800">{data?.minAttendancePercent || 0}%</span></span>
-                  <span className={`px-2.5 py-1 rounded-md text-xs flex items-center ${!data?.eligible ? 'bg-orange-100 text-orange-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                  <span className="text-gray-500 text-xs sm:text-sm">Minimum Required: <span className="text-gray-800 font-bold">{data?.minAttendancePercent || 0}%</span></span>
+                  <span className={`px-2.5 py-1 rounded-md text-xs flex items-center font-bold ${!data?.eligible ? 'bg-orange-100 text-orange-700' : 'bg-emerald-100 text-emerald-700'}`}>
                     <FontAwesomeIcon icon={!data?.eligible ? faExclamationCircle : faCheckCircle} className="mr-1.5" />
                     {!data?.eligible ? 'At Risk' : 'On Track'}
                   </span>
@@ -418,42 +418,42 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
               {sessionStatus && (
                 <div className="mb-8">
                   {sessionStatus.sessionActive && !sessionStatus.alreadyMarked && (
-                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-6 shadow-sm relative overflow-hidden group">
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 sm:p-6 shadow-sm relative overflow-hidden group">
                       <div className="absolute top-0 left-0 w-1.5 h-full bg-indigo-500"></div>
-                      <div className="flex items-center gap-2 mb-2 pl-2">
+                      <div className="flex items-center gap-2 mb-2 pl-1 sm:pl-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></span>
-                        <h4 className="text-indigo-900 font-bold text-lg">Live Session Active</h4>
+                        <h4 className="text-indigo-900 font-bold text-base sm:text-lg">Live Session Active</h4>
                       </div>
-                      <p className="text-indigo-700 text-sm mb-5 pl-2 font-medium">
+                      <p className="text-indigo-700 text-xs sm:text-sm mb-4 sm:mb-5 pl-1 sm:pl-2 font-medium">
                         Your instructor has shared a 4-digit attendance code. Enter it below to mark yourself present:
                       </p>
                       
-                      <form onSubmit={handleSubmitOtp} className="flex flex-col sm:flex-row gap-3 items-start sm:items-center pl-2">
+                      <form onSubmit={handleSubmitOtp} className="flex flex-col sm:flex-row gap-3 items-center sm:items-center justify-center sm:justify-start pl-0 sm:pl-2">
                         <input
                           type="text"
                           maxLength="4"
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••"
-                          className="px-4 py-2 text-2xl tracking-[0.5em] font-mono text-center w-36 rounded-lg border-2 border-indigo-200 focus:outline-none focus:border-indigo-500 focus:ring-0 bg-white shadow-inner"
+                          className="w-48 sm:w-40 h-12 px-3 text-2xl tracking-[0.4em] sm:tracking-[0.5em] font-mono text-center rounded-xl border-2 border-indigo-200 focus:outline-none focus:border-indigo-500 focus:ring-0 bg-white shadow-inner flex items-center justify-center shrink-0"
                         />
                         <button
                           type="submit"
                           disabled={submittingOtp || otpInput.length !== 4}
-                          className="px-8 py-2 h-[52px] bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-md hover:shadow-lg w-full sm:w-auto"
+                          className="w-48 sm:w-auto h-12 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition shadow-md hover:shadow-lg flex items-center justify-center whitespace-nowrap shrink-0 text-center leading-none"
                         >
                           {submittingOtp ? 'Verifying...' : 'Mark Present'}
                         </button>
                       </form>
                       
                       {otpMessage && (
-                        <div className={`mt-4 pl-2 text-sm font-bold ${otpMessage.type === 'error' ? 'text-red-600' : 'text-emerald-600'}`}>
+                        <div className={`mt-3 pl-1 sm:pl-2 text-sm font-bold text-center sm:text-left ${otpMessage.type === 'error' ? 'text-red-600' : 'text-emerald-600'}`}>
                           {otpMessage.text}
                         </div>
                       )}
                       
                       {sessionStatus.expiresAt && (
-                        <p className="text-xs text-indigo-400 mt-4 pl-2 font-semibold">
+                        <p className="text-xs text-indigo-400 mt-3 pl-1 sm:pl-2 font-semibold text-center sm:text-left">
                           Code expires at {new Date(sessionStatus.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </p>
                       )}
@@ -461,13 +461,13 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
                   )}
 
                   {sessionStatus.alreadyMarked && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 flex items-center text-emerald-800 shadow-sm">
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 sm:p-5 flex items-center text-emerald-800 shadow-sm">
                       <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mr-4 flex-shrink-0">
                         <FontAwesomeIcon icon={faCheckCircle} className="text-emerald-600 text-2xl" />
                       </div>
                       <div>
-                        <span className="font-bold block text-lg text-emerald-900">Present Today</span>
-                        <span className="text-sm text-emerald-700 font-medium">Your attendance was marked successfully.</span>
+                        <span className="font-bold block text-base sm:text-lg text-emerald-900">Present Today</span>
+                        <span className="text-xs sm:text-sm text-emerald-700 font-medium">Your attendance was marked successfully.</span>
                       </div>
                     </div>
                   )}
@@ -477,14 +477,14 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
               {/* SESSIONS TABLE */}
               {data?.sessions && data.sessions.length > 0 && (
                 <div>
-                  <h4 className="text-sm font-bold text-gray-700 mb-3 uppercase tracking-wider">Recent Sessions History</h4>
-                  <div className="border border-gray-200 rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-sm">
+                  <h4 className="text-xs sm:text-sm font-bold text-gray-700 mb-3 uppercase tracking-wider">Recent Sessions History</h4>
+                  <div className="border border-gray-200 rounded-xl overflow-x-auto">
+                    <table className="w-full text-left text-sm min-w-[340px]">
                       <thead className="bg-gray-100 text-gray-600 border-b border-gray-200">
                         <tr>
-                          <th className="px-5 py-3 font-bold whitespace-nowrap text-xs uppercase">Date</th>
-                          <th className="px-5 py-3 font-bold whitespace-nowrap text-xs uppercase">Type</th>
-                          <th className="px-5 py-3 font-bold whitespace-nowrap text-xs uppercase text-right">Status</th>
+                          <th className="px-4 sm:px-5 py-3 font-bold whitespace-nowrap text-xs uppercase">Date</th>
+                          <th className="px-4 sm:px-5 py-3 font-bold whitespace-nowrap text-xs uppercase">Type</th>
+                          <th className="px-4 sm:px-5 py-3 font-bold whitespace-nowrap text-xs uppercase text-right">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100 bg-white">
@@ -492,13 +492,13 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
                           const isPres = session.isPresent;
                           return (
                             <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                              <td className="px-5 py-4 text-gray-800 font-semibold whitespace-nowrap">
+                              <td className="px-4 sm:px-5 py-3.5 text-gray-800 font-semibold whitespace-nowrap text-xs sm:text-sm">
                                 {new Date(session.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                               </td>
-                              <td className="px-5 py-4 capitalize text-gray-500 font-medium whitespace-nowrap">
+                              <td className="px-4 sm:px-5 py-3.5 capitalize text-gray-500 font-medium whitespace-nowrap text-xs sm:text-sm">
                                 {session.sessionType}
                               </td>
-                              <td className="px-5 py-4 text-right">
+                              <td className="px-4 sm:px-5 py-3.5 text-right">
                                 {isPres === null ? (
                                   <span className="inline-flex items-center px-2.5 py-1 rounded text-xs font-bold bg-gray-100 text-gray-500">
                                     Pending

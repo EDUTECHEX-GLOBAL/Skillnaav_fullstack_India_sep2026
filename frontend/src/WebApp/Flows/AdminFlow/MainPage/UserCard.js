@@ -45,7 +45,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     window.addEventListener("wheel", preventScrollOutsideCard, { passive: false });
     window.addEventListener("touchmove", preventScrollOutsideCard, { passive: false });
 
-    return () => {
+  return () => {
       window.removeEventListener("wheel", preventScrollOutsideCard);
       window.removeEventListener("touchmove", preventScrollOutsideCard);
 
@@ -63,7 +63,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+  return () => window.removeEventListener("keydown", onKeyDown);
   }, [isSelfieOpen]);
 
   if (!user) return null;
@@ -79,7 +79,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     if (!name) return "U";
     const names = name.trim().split(' ');
     if (names.length > 1) {
-      return (names[0].charAt(0) + names[names.length - 1].charAt(0)).toUpperCase();
+    return (names[0].charAt(0) + names[names.length - 1].charAt(0)).toUpperCase();
     }
     return name.charAt(0).toUpperCase();
   };
@@ -104,7 +104,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
   };
 
   const getAgeVerificationPhotoUrl = (u) => {
-    return (
+  return (
       u?.ageVerificationPhotoUrl ||
       u?.ageGateConsent?.ageVerificationPhotoUrl || // optional support (if you later send nested)
       ""
@@ -146,7 +146,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
       const path = (u.pathname || "/").replace(/\/$/, "");
       return `${u.hostname}${path === "" ? "" : path}`;
     } catch {
-      return (url || "").toString().replace(/^https?:\/\//i, "");
+    return (url || "").toString().replace(/^https?:\/\//i, "");
     }
   };
 
@@ -227,9 +227,15 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
       : status === "Rejected" ? [C.redBg, C.red]
       : [C.amberBg, C.amber];
     doc.setFont("helvetica", "bold"); doc.setFontSize(8);
-    const pillW = doc.getTextWidth(`  ${status}  `) + 4;
-    setFill(pillBg); doc.roundedRect(nx, 35, pillW, 7, 2, 2, "F");
-    setTxt(pillFg); doc.text(`  ${status}`, nx + 1, 40.5);
+    const pillW = doc.getTextWidth(status) + 8;
+    const pillH = 7;
+    const pillY = 35;
+    setFill(pillBg); doc.roundedRect(nx, pillY, pillW, pillH, 2, 2, "F");
+    setTxt(pillFg);
+    doc.text(status, nx + pillW / 2, pillY + pillH / 2, {
+      align: "center",
+      baseline: "middle",
+    });
 
     // Generated date
     const today = new Date().toLocaleDateString("en-GB", { day:"2-digit", month:"short", year:"numeric" });
@@ -242,9 +248,23 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     const sectionCard = (title, rows, x, y, w) => {
       const visible = rows.filter(([, v]) => v && String(v).trim() !== "" && v !== "N/A");
       if (!visible.length) return y;
-      const rowH = 9; const padX = 5; const padTop = 8; const padBot = 4;
-      const labelW = 38; const valX = x + padX + 3 + labelW;
-      const cardH = padTop + visible.length * rowH + padBot;
+      const baseRowH = 9; const lineH = 4.2; const padX = 5; const padTop = 8; const padBot = 4;
+
+      doc.setFont("helvetica", "bold"); doc.setFontSize(7.5);
+      const maxLblW = visible.reduce((mx, [label]) => Math.max(mx, doc.getTextWidth(String(label))), 0);
+      const labelW = Math.min(w * 0.38, Math.max(18, maxLblW + 4));
+      const valX = x + padX + 3 + labelW;
+      const valW = w - padX * 2 - labelW - 3;
+
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+      const preparedRows = visible.map(([label, value]) => {
+        const wrappedLines = doc.splitTextToSize(String(value), valW);
+        const rh = Math.max(baseRowH, 5 + wrappedLines.length * lineH);
+        return { label: String(label), lines: wrappedLines, rowH: rh };
+      });
+
+      const totalRowsH = preparedRows.reduce((sum, r) => sum + r.rowH, 0);
+      const cardH = padTop + totalRowsH + padBot;
 
       // Card bg
       setFill(C.lightBg); doc.roundedRect(x, y, w, cardH, 3, 3, "F");
@@ -260,18 +280,23 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
       doc.line(x + padX + 3, y + padTop - 1, x + w - padX, y + padTop - 1);
 
       // Rows
-      visible.forEach(([label, value], i) => {
-        const ry = y + padTop + i * rowH + 6;
+      let curRowTop = y + padTop;
+      preparedRows.forEach(({ label, lines, rowH }, i) => {
+        const ry = curRowTop + 6;
         doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); setTxt(C.midGrey);
-        doc.text(label, x + padX + 3, ry);
+        const lblText = doc.splitTextToSize(label, labelW - 2)[0] || label;
+        doc.text(lblText, x + padX + 3, ry);
+
         doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); setTxt(C.textDark);
-        const lines = doc.splitTextToSize(String(value), w - padX * 2 - labelW - 3);
-        doc.text(lines[0], valX, ry); // single line per row to keep layout tight
+        lines.forEach((line, li) => {
+          doc.text(line, valX, ry + li * lineH);
+        });
+
+        curRowTop += rowH;
         // Row separator
-        if (i < visible.length - 1) {
+        if (i < preparedRows.length - 1) {
           setDraw(C.lightGrey); doc.setLineWidth(0.2);
-          doc.line(x + padX + 3, y + padTop + (i+1) * rowH + 0.5,
-                   x + w - padX,  y + padTop + (i+1) * rowH + 0.5);
+          doc.line(x + padX + 3, curRowTop + 0.5, x + w - padX, curRowTop + 0.5);
         }
       });
       return y + cardH + 5;
@@ -279,17 +304,20 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
 
     // ── CHIP SECTION HELPER ──────────────────────────────────────────────────
     const chipSection = (title, items, x, y, w, chipBg, chipFg) => {
-      if (!items || !items.length) return y;
+      const cleanItems = (items || []).map((s) => String(s || "").trim()).filter(Boolean);
+      if (!cleanItems.length) return y;
       const padX = 5; const chipH = 6; const chipGap = 2; const fontSz = 7.5;
+      const maxRowW = w - padX * 2 - 3;
       // build rows
       const rows = [[]]; let rowW = 0;
-      items.forEach(s => {
+      cleanItems.forEach((s) => {
         doc.setFont("helvetica", "bold"); doc.setFontSize(fontSz);
-        const cw = doc.getTextWidth(s) + 10;
-        if (rows[rows.length-1].length && rowW + cw > w - padX * 2 - 3) {
+        const text = doc.splitTextToSize(s, maxRowW - 10)[0] || s;
+        const cw = Math.min(maxRowW, doc.getTextWidth(text) + 10);
+        if (rows[rows.length - 1].length && rowW + cw > maxRowW) {
           rows.push([]); rowW = 0;
         }
-        rows[rows.length-1].push(s); rowW += cw + chipGap;
+        rows[rows.length - 1].push({ text, cw }); rowW += cw + chipGap;
       });
       const cardH = 8 + rows.length * (chipH + chipGap) + padX;
       setFill(C.lightBg); doc.roundedRect(x, y, w, cardH, 3, 3, "F");
@@ -300,13 +328,15 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
       doc.line(x + padX + 3, y + 8 - 1, x + w - padX, y + 8 - 1);
 
       let cy = y + 8 + chipGap;
-      rows.forEach(row => {
+      rows.forEach((row) => {
         let cx = x + padX + 3;
-        row.forEach(s => {
+        row.forEach(({ text, cw }) => {
           doc.setFont("helvetica", "bold"); doc.setFontSize(fontSz);
-          const cw = doc.getTextWidth(s) + 10;
           setFill(chipBg); doc.roundedRect(cx, cy, cw, chipH, 2, 2, "F");
-          setTxt(chipFg); doc.text(s, cx + 5, cy + 4.2);
+          setTxt(chipFg); doc.text(text, cx + cw / 2, cy + chipH / 2, {
+            align: "center",
+            baseline: "middle",
+          });
           cx += cw + chipGap;
         });
         cy += chipH + chipGap;
@@ -358,11 +388,8 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     c2Y = chipSection("Interests", user.interests, col2X, c2Y, colW,
       [250, 232, 255], [107, 33, 168]);
 
-    if ((user.preferredLocations||[]).length) {
-      sectionCard("Preferred Locations",
-        (user.preferredLocations||[]).map(l => [l, l]),
-        col2X, c2Y, colW);
-    }
+    chipSection("Preferred Locations", user.preferredLocations, col2X, c2Y, colW,
+      C.greenBg, C.green);
 
     // ── FOOTER ───────────────────────────────────────────────────────────────
     const footerY = PH - 14;
@@ -378,6 +405,36 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
     doc.text("Page 1", PW - MX, footerY + 4, { align: "right" });
 
     doc.save(`${user.name || "User"}_Profile.pdf`);
+  };
+
+  const renderSelfieCard = (containerClassName, imageHeightClass = "h-24") => {
+    const selfieUrl = getAgeVerificationPhotoUrl(user);
+    if (getUserAgeCategory(user) !== "OVER_18" || !selfieUrl) return null;
+
+    return (
+      <div className={containerClassName}>
+        <div className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm">
+          {/* Title bar */}
+          <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-2">
+            <AiOutlineCamera className="text-sky-600 shrink-0" />
+            <span className="text-xs font-semibold text-gray-700">
+              Age Verification Selfie
+            </span>
+          </div>
+
+          {/* Image */}
+          <div className={`w-full ${imageHeightClass} bg-gray-50 flex items-center justify-center`}>
+            <img
+              src={selfieUrl}
+              alt="Age verification selfie"
+              className="w-full h-full object-contain cursor-zoom-in"
+              loading="lazy"
+              onClick={() => setIsSelfieOpen(true)}
+            />
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -463,31 +520,8 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
             </div>
           </div>
 
-          {/* ✅ OVER_18 Age Verification Selfie (Top-right) */}
-          {user?.ageCategory === "OVER_18" && getAgeVerificationPhotoUrl(user) && (
-            <div className="hidden md:block ml-auto w-64 shrink-0">
-              <div className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm">
-                {/* Title bar */}
-                <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-2">
-                  <AiOutlineCamera className="text-sky-600" />
-                  <span className="text-xs font-semibold text-gray-700">
-                    Age Verification Selfie
-                  </span>
-                </div>
-
-                {/* Image */}
-                <div className="w-full h-24 bg-gray-50 flex items-center justify-center">
-                  <img
-                    src={getAgeVerificationPhotoUrl(user)}
-                    alt="Age verification selfie"
-                    className="w-full h-full object-contain cursor-zoom-in"
-                    loading="lazy"
-                    onClick={() => setIsSelfieOpen(true)}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+          {/* ✅ OVER_18 Age Verification Selfie (Top-right on tablet/desktop) */}
+          {renderSelfieCard("hidden md:block ml-auto w-64 shrink-0", "h-24")}
 
         </div>
 
@@ -495,6 +529,8 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-4 sm:pb-6 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {/* Modern Details UI Wrapper */}
           <div className="space-y-4 sm:space-y-6">
+            {/* ✅ OVER_18 Age Verification Selfie (Visible on mobile below header) */}
+            {renderSelfieCard("md:hidden mt-3.5", "h-36")}
 
             {/* Two Columns Layout (Modern Cards) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mt-3.5 sm:mt-6">
@@ -894,7 +930,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
           {user?.ageCategory === "OVER_18" && getAgeVerificationPhotoUrl(user) && (
             <button
               type="button"
-              onClick={() => onRequestReverify?.(user._id)}
+              onClick={() => onRequestReverify?.(user._id || user.id)}
               className="inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold
         border border-amber-200 bg-amber-50 text-amber-800 shadow-sm
         hover:bg-amber-100 hover:border-amber-300
@@ -912,7 +948,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
             disabled={user.status === 'Approved'}
             onClick={() => {
               if (user.status === 'Approved') return; // guard
-              onApprove?.(user.id);
+              onApprove?.(user._id || user.id);
               onClose?.();
             }}
             className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold border shadow-sm
@@ -932,7 +968,7 @@ const UserCard = ({ user, onClose, onApprove, onReject, onRequestReverify, class
             disabled={user.status === 'Rejected'}
             onClick={() => {
               if (user.status === 'Rejected') return; // guard
-              onReject?.(user.id);
+              onReject?.(user._id || user.id);
               onClose?.();
             }}
             className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold border shadow-sm

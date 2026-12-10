@@ -2,8 +2,10 @@ import React from "react";
 import {
   FaMapMarkerAlt,
   FaClock,
-  FaDollarSign,
   FaRupeeSign,
+  FaDollarSign,
+  FaEuroSign,
+  FaPoundSign,
   FaHeart,
   FaGlobe,
 } from "react-icons/fa";
@@ -79,29 +81,30 @@ const JobCardItem = ({
 
   // Compensation details
   const currency = job.compensationDetails?.currency || "INR";
-  const isRupee = !currency || currency.toUpperCase() === "INR" || currency === "₹";
+  const currUpper = String(currency).toUpperCase();
+  const isDollar = currUpper === "USD" || currUpper === "CAD";
+  const isEuro = currUpper === "EUR";
+  const isPound = currUpper === "GBP";
+  // In the India platform, INR/default (including FREE internships) always use the Rupee icon
+  const isRupee = !isDollar && !isEuro && !isPound;
   let compensationText = "Unpaid / Free";
-  let useRupeeIcon = isRupee;
 
   if (type === "FREE") {
     compensationText = "Unpaid / Free";
-    useRupeeIcon = false;
   } else if (type === "STIPEND") {
-    const amount = job.compensationDetails?.amount ?? "";
+    const rawAmount = job.compensationDetails?.amount ?? "";
+    const amount = String(rawAmount).replace(/^[₹$€£\s]+/, "");
     const freq = job.compensationDetails?.frequency
       ? ` / ${job.compensationDetails.frequency.toLowerCase().replace(/_/g, " ")}`
       : " / month";
-    const currSym = isRupee
-      ? "₹"
-      : (currency.toUpperCase() === "USD" || currency.toUpperCase() === "CAD")
-      ? "$"
-      : (currency.toUpperCase() === "EUR" ? "€" : (currency.toUpperCase() === "GBP" ? "£" : "₹"));
-    compensationText = `${currSym}${amount}${freq}`;
+    // Currency icon is displayed on the left, so amount doesn't duplicate the currency symbol
+    compensationText = amount ? `${amount}${freq}` : "Stipend Provided";
   } else if (type === "PAID") {
-    const amount = job.compensationDetails?.amount ?? "";
-    const currSym = isRupee ? "₹" : "";
+    const rawAmount = job.compensationDetails?.amount ?? "";
+    const amount = String(rawAmount).replace(/^[₹$€£\s]+/, "");
     const currCode = !isRupee && currency ? ` ${currency}` : "";
-    compensationText = `Student Pays: ${currSym}${amount}${currCode}`;
+    // Currency icon is displayed on the left, so no duplicate symbol inside text
+    compensationText = amount ? `Student Pays: ${amount}${currCode}` : "Paid Internship";
   }
 
   // Date range
@@ -219,10 +222,16 @@ const JobCardItem = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {useRupeeIcon ? (
+            {isRupee ? (
               <FaRupeeSign className="text-gray-500 text-sm shrink-0 w-4" />
-            ) : (
+            ) : isDollar ? (
               <FaDollarSign className="text-gray-500 text-sm shrink-0 w-4" />
+            ) : isEuro ? (
+              <FaEuroSign className="text-gray-500 text-sm shrink-0 w-4" />
+            ) : isPound ? (
+              <FaPoundSign className="text-gray-500 text-sm shrink-0 w-4" />
+            ) : (
+              <FaRupeeSign className="text-gray-500 text-sm shrink-0 w-4" />
             )}
             <span className="truncate">{compensationText}</span>
           </div>

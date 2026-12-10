@@ -128,7 +128,7 @@ async function notifyAcceptedStudentsOfSchedule({ internshipId, scheduleDoc, isN
         studentId: o.studentId,
         title: isNew ? 'Schedule published' : 'Schedule updated',
         message: 'Tap to view your sessions.',
-        link: appUrl,
+        link: '/user-main-page/offer-letter',
         type: 'schedule'
       }).catch(() => { })
     )
@@ -200,9 +200,22 @@ const updateInternshipSchedule = async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
-    const minPercent = attendanceSettings?.minAttendancePercent;
-    if (minPercent === undefined || minPercent === null || minPercent < 1 || minPercent > 100) {
-      return res.status(400).json({ error: 'minAttendancePercent is required and must be between 1 and 100.' });
+    const minPercent = Number(attendanceSettings?.minAttendancePercent);
+    if (
+      attendanceSettings?.minAttendancePercent === undefined ||
+      attendanceSettings?.minAttendancePercent === null ||
+      attendanceSettings?.minAttendancePercent === '' ||
+      !Number.isFinite(minPercent) ||
+      minPercent < 1 ||
+      minPercent > 100
+    ) {
+      return res.status(400).json({ error: 'Minimum attendance percentage is required and must be between 1 and 100.' });
+    }
+
+    const rawMinDuration = attendanceSettings?.onlineMinDurationMins ?? 0;
+    const minDuration = Number(rawMinDuration);
+    if (rawMinDuration === '' || !Number.isFinite(minDuration) || minDuration < 0 || minDuration > 720) {
+      return res.status(400).json({ error: 'Online session minimum duration must be between 0 and 720 minutes.' });
     }
 
     // ✅ Paid schedule: validate timeSlots ONLY if frontend sends it

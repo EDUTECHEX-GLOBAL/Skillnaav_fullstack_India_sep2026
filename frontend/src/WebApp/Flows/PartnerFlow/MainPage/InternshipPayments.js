@@ -68,12 +68,18 @@ const fmtDateRange = (start, end) => {
   return s ? `${s}${e ? ` – ${e}` : ""}` : "—";
 };
 
-const fmtAmount = (amount, currency = "USD") =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
-    amount || 0,
-  );
+const fmtAmount = (amount, currency = "INR") => {
+  const safeCurrency = String(currency || "INR").trim().toUpperCase() || "INR";
+  const locale = safeCurrency === "INR" ? "en-IN" : "en-US";
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: safeCurrency,
+  }).format(amount || 0);
+};
 
 // ─── CSV Export ───────────────────────────────────────────────────────────────
+const csvCell = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+
 const exportCSV = (payments, internshipTitle) => {
   if (!payments.length) return;
   const headers = [
@@ -90,7 +96,7 @@ const exportCSV = (payments, internshipTitle) => {
     p.studentId?.name || "",
     p.studentId?.email || "",
     p.amount || 0,
-    p.currency || "",
+    p.currency || "INR",
     p.status || "",
     p.razorpayOrderId || p.paypalOrderId || "",
     p.razorpayPaymentId || p.paypalPaymentId || "",
@@ -98,13 +104,15 @@ const exportCSV = (payments, internshipTitle) => {
       ? new Date(p.completedAt).toLocaleString()
       : new Date(p.createdAt).toLocaleString(),
   ]);
-  const csv = [headers, ...rows].map((r) => r.join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
+  const csv = [headers, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = `payments-${internshipTitle || "export"}.csv`;
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
   URL.revokeObjectURL(url);
 };
 
@@ -290,6 +298,7 @@ const InternshipPayments = () => {
   const [selectedInternship, setSelectedInternship] = useState(null);
   const [payments, setPayments] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [paymentError, setPaymentError] = useState(null);
 
   // Modal filters + pagination
@@ -397,8 +406,20 @@ const InternshipPayments = () => {
     setModalOpen(false);
     setSelectedInternship(null);
     setPayments([]);
+    setExportingCsv(false);
     setPaymentError(null);
     setStatusDropdownOpen(false);
+  };
+
+  const handleExportCSV = async () => {
+    if (exportingCsv || filteredPayments.length === 0 || loadingPayments) return;
+    setExportingCsv(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      exportCSV(filteredPayments, selectedInternship?.jobTitle);
+    } finally {
+      setExportingCsv(false);
+    }
   };
 
   // ── Modal filter + pagination ─────────────────────────────────────────────
@@ -433,7 +454,10 @@ const InternshipPayments = () => {
     0,
   );
   const currency =
-    completedPayments[0]?.currency || payments[0]?.currency || "USD";
+    completedPayments[0]?.currency ||
+    payments[0]?.currency ||
+    selectedInternship?.compensationDetails?.currency ||
+    "INR";
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -675,15 +699,17 @@ const InternshipPayments = () => {
             />
             {/*Add the export-btn-internship class for button alignment in mobile view - 04-08-2026 */}
             <button
-              onClick={() =>
-                exportCSV(filteredPayments, selectedInternship?.jobTitle)
-              }
-              disabled={filteredPayments.length === 0 || loadingPayments}
-              className="export-btn-internship flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition"
+              type="button"
+              onClick={handleExportCSV}
+              disabled={filteredPayments.length === 0 || loadingPayments || exportingCsv}
+              className="export-btn-internship flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-sm font-semibold transition cursor-pointer"
               style={{ fontFamily: "'Poppins', sans-serif" }}
             >
-              <FontAwesomeIcon icon={faFileArrowDown} />
-              Export CSV
+              <FontAwesomeIcon
+                icon={exportingCsv ? faSpinner : faFileArrowDown}
+                className={exportingCsv ? "animate-spin" : ""}
+              />
+              {exportingCsv ? "Exporting..." : "Export CSV"}
             </button>
           </div>
 

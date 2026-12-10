@@ -54,6 +54,8 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import io from "socket.io-client";
+import CompactSelect from "../../../../components/CompactSelect";
+import { formatSupportMessageText, resolveReplyTarget } from "../../../../utils/formatSupportMessageText";
 
 const API_URL = "http://localhost:5000/api/support/admin/school-admin";
 const SOCKET_URL = "http://localhost:5000";
@@ -676,10 +678,11 @@ const StagedAttachments = ({ attachments, onRemove }) => {
 };
 
 // ─── Chat bubble (AdminPartnerSupport style) ──────────────────────────────────
-const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
+const ChatBubble = ({ msg, selectedTicket, allMessages = [], onReply, onDelete, token }) => {
   const [hovered, setHovered] = useState(false);
   const isAdmin = msg.senderRole === "admin";
   const isSystem = msg.senderRole === "system";
+  const replyTarget = resolveReplyTarget(msg.replyTo, allMessages);
   const schoolLabel =
     msg.schoolName ||
     selectedTicket?.school ||
@@ -741,16 +744,37 @@ const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
               opacity: msg.isSending ? 0.6 : 1,
             }}
           >
+            {replyTarget && (
+              <div
+                style={{
+                  marginBottom: 6,
+                  padding: "4px 8px",
+                  borderLeft: "2.5px solid rgba(255,255,255,0.75)",
+                  background: "rgba(0,0,0,0.16)",
+                  borderRadius: 6,
+                  fontSize: "0.7rem",
+                  lineHeight: 1.35,
+                }}
+              >
+                <div style={{ fontWeight: 700, opacity: 0.9, marginBottom: 1 }}>
+                  ↩ {replyTarget.senderName || (replyTarget.senderRole === "admin" ? "Main Admin" : schoolLabel)}
+                </div>
+                <div style={{ opacity: 0.85, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {replyTarget.text || (replyTarget.attachments?.length ? "Attachment" : "Message")}
+                </div>
+              </div>
+            )}
             {!!msg.text && (
               <p
                 style={{
                   fontSize: "0.8rem",
                   lineHeight: 1.45,
                   wordBreak: "break-word",
+                  whiteSpace: "pre-wrap",
                   margin: 0,
                 }}
               >
-                {msg.text}
+                {formatSupportMessageText(msg.text)}
               </p>
             )}
             {msg.attachments?.length > 0 && (
@@ -902,16 +926,37 @@ const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
             opacity: msg.isSending ? 0.6 : 1,
           }}
         >
+          {replyTarget && (
+            <div
+              style={{
+                marginBottom: 6,
+                padding: "4px 8px",
+                borderLeft: "2.5px solid rgba(255,255,255,0.75)",
+                background: "rgba(0,0,0,0.16)",
+                borderRadius: 6,
+                fontSize: "0.7rem",
+                lineHeight: 1.35,
+              }}
+            >
+              <div style={{ fontWeight: 700, opacity: 0.9, marginBottom: 1 }}>
+                ↩ {replyTarget.senderName || (replyTarget.senderRole === "admin" ? "Main Admin" : schoolLabel)}
+              </div>
+              <div style={{ opacity: 0.85, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {replyTarget.text || (replyTarget.attachments?.length ? "Attachment" : "Message")}
+              </div>
+            </div>
+          )}
           {!!msg.text && (
             <p
               style={{
                 fontSize: "0.8rem",
                 lineHeight: 1.45,
                 wordBreak: "break-word",
+                whiteSpace: "pre-wrap",
                 margin: 0,
               }}
             >
-              {msg.text}
+              {formatSupportMessageText(msg.text)}
             </p>
           )}
           {msg.attachments?.length > 0 && (
@@ -1541,6 +1586,7 @@ const SchoolAdminSupport = () => {
   const [messages, setMessages] = useState({});
   const [messageInput, setMessageInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [replyingTo, setReplyingTo] = useState(null);
@@ -1955,7 +2001,7 @@ const SchoolAdminSupport = () => {
   }, []);
 
   // ── API ────────────────────────────────────────────────────────────────────
-  const loadTickets = async () => {
+  const loadTickets = async (bustCache = false) => {
     try {
       if (!token) {
         setApiError("No auth token");
@@ -1970,6 +2016,9 @@ const SchoolAdminSupport = () => {
         sort: sortBy,
         search: searchTerm,
       });
+      if (bustCache === true) {
+        params.set("_t", String(Date.now()));
+      }
       const res = await axios.get(`${API_URL}/tickets?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -1977,14 +2026,37 @@ const SchoolAdminSupport = () => {
       setTickets(
         sortBy === "newest" ? sortTicketsNewest(rawTickets) : rawTickets,
       );
+      if (selectedTicketRef.current?._id) {
+        const refreshedSelected = rawTickets.find(
+          (t) => t._id === selectedTicketRef.current._id,
+        );
+        if (refreshedSelected) {
+          setSelectedTicket(refreshedSelected);
+        }
+      }
       setApiError(null);
-      loadStats();
+      await loadStats();
     } catch (err) {
       if (err.response?.status === 401)
         setApiError("Unauthorized — please log in again");
       else if (err.response?.status === 403)
         setApiError(`Forbidden: ${err.response.data?.message || "no access"}`);
       else setApiError("Failed to load tickets.");
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        loadTickets(true),
+        selectedTicketRef.current?._id
+          ? loadMessages(selectedTicketRef.current._id, false)
+          : Promise.resolve(),
+      ]);
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -2123,6 +2195,7 @@ const SchoolAdminSupport = () => {
     }
     setMessageInput("");
     const snap = [...attachments];
+    const snapReply = replyingTo || null;
     setAttachments([]);
     setReplyingTo(null);
     scrollToBottom();
@@ -2130,7 +2203,7 @@ const SchoolAdminSupport = () => {
       if (!token) return;
       const form = new FormData();
       form.append("text", messageText);
-      if (replyingTo) form.append("replyTo", replyingTo._id || "");
+      if (snapReply?._id) form.append("replyTo", snapReply._id);
       snap.forEach((a) => {
         if (a.file) form.append("files", a.file);
       });
@@ -2567,11 +2640,16 @@ const SchoolAdminSupport = () => {
               </div>
             )}
             <button
-              onClick={loadTickets}
-              className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
               title="Refresh"
             >
-              <RefreshCw style={{ width: 14, height: 14 }} />
+              <RefreshCw
+                style={{ width: 14, height: 14 }}
+                className={refreshing ? "animate-spin text-indigo-600" : ""}
+              />
             </button>
             <div
               className={`flex items-center px-2.5 py-1 rounded-full border text-xs ${
@@ -2652,23 +2730,12 @@ const SchoolAdminSupport = () => {
         )}
 
         {/* ── Search + Filters + Bell (matches AdminPartnerSupport SearchFilterBar) ── */}
-        <div
-          className="bg-white rounded-xl border border-gray-200 mb-4"
-          style={{ padding: "12px 20px" }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              flexWrap: "nowrap",
-            }}
-          >
+        <div className="bg-white rounded-xl border border-gray-200 mb-4 p-3 sm:px-5 sm:py-3">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             {/* Search */}
             <div
+              className="w-full sm:w-auto sm:flex-1 min-w-0"
               style={{
-                flex: 1,
-                minWidth: 0,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -2695,6 +2762,7 @@ const SchoolAdminSupport = () => {
               />
               {/*Add marginTop: "0px" for alignment - 06-08-2026 */}
               <input
+                className="input-reset"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 onFocus={() => setFilterFocused(true)}
@@ -2702,6 +2770,9 @@ const SchoolAdminSupport = () => {
                 placeholder="Search school, subject…"
                 style={{
                   marginTop: "0px",
+                  padding: 0,
+                  height: "100%",
+                  width: "100%",
                   flex: 1,
                   border: "none",
                   outline: "none",
@@ -2766,40 +2837,27 @@ const SchoolAdminSupport = () => {
             </button>
 
             {/* Sort */}
-            <div style={{ position: "relative", flexShrink: 0 }}>
-              <select
+            <div style={{ flexShrink: 0, width: 102 }}>
+              <CompactSelect
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                style={{
-                  appearance: "none",
+                onChange={setSortBy}
+                ariaLabel="Sort tickets"
+                accent={accent}
+                options={[
+                  { value: "newest", label: "Newest" },
+                  { value: "oldest", label: "Oldest" },
+                  { value: "priority", label: "Priority" },
+                  { value: "status", label: "Status" },
+                ]}
+                buttonStyle={{
                   height: 38,
-                  padding: "0 24px 0 10px",
+                  padding: "0 10px",
                   border: "1.5px solid #d1d5db",
                   borderRadius: 8,
                   background: "#fff",
                   color: "#374151",
                   fontWeight: 600,
                   fontSize: "0.78rem",
-                  cursor: "pointer",
-                  outline: "none",
-                  fontFamily: "inherit",
-                }}
-              >
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="priority">Priority</option>
-                <option value="status">Status</option>
-              </select>
-              <ChevronDown
-                style={{
-                  position: "absolute",
-                  right: 7,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  width: 8,
-                  height: 8,
-                  color: "#9ca3af",
-                  pointerEvents: "none",
                 }}
               />
             </div>
@@ -2814,11 +2872,11 @@ const SchoolAdminSupport = () => {
 
           {/* Filter dropdowns panel */}
           {showFilters && (
-            <div style={{ overflow: "hidden", marginTop: 10 }}>
+            <div style={{ overflow: "visible", marginTop: 10 }}>
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(3,1fr)",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                   gap: 8,
                   background: "#f9fafb",
                   border: "1.5px solid #e5e7eb",
@@ -2852,7 +2910,7 @@ const SchoolAdminSupport = () => {
                     ],
                   },
                 ].map(({ label, v, set, opts }) => (
-                  <div key={label}>
+                  <div key={label} style={{ minWidth: 0 }}>
                     <label
                       style={{
                         display: "block",
@@ -2867,48 +2925,26 @@ const SchoolAdminSupport = () => {
                     >
                       {label}
                     </label>
-                    <div style={{ position: "relative" }}>
-                      <select
-                        value={v}
-                        onChange={(e) => set(e.target.value)}
-                        style={{
-                          width: "100%",
-                          appearance: "none",
-                          padding: "5px 22px 5px 8px",
-                          border:
-                            v !== "all"
-                              ? `1.5px solid ${accent}`
-                              : "1.5px solid #d1d5db",
-                          borderRadius: 7,
-                          background:
-                            v !== "all" ? `rgba(99,102,241,0.06)` : "#fff",
-                          color: v !== "all" ? accent : "#374151",
-                          fontWeight: v !== "all" ? 600 : 400,
-                          fontSize: "0.76rem",
-                          cursor: "pointer",
-                          outline: "none",
-                          fontFamily: "inherit",
-                        }}
-                      >
-                        {opts.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        style={{
-                          position: "absolute",
-                          right: 6,
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          width: 7,
-                          height: 7,
-                          color: "#9ca3af",
-                          pointerEvents: "none",
-                        }}
-                      />
-                    </div>
+                    <CompactSelect
+                      value={v}
+                      onChange={set}
+                      ariaLabel={label}
+                      accent={accent}
+                      options={opts}
+                      buttonStyle={{
+                        padding: "5px 8px",
+                        border:
+                          v !== "all"
+                            ? `1.5px solid ${accent}`
+                            : "1.5px solid #d1d5db",
+                        borderRadius: 7,
+                        background:
+                          v !== "all" ? `rgba(99,102,241,0.06)` : "#fff",
+                        color: v !== "all" ? accent : "#374151",
+                        fontWeight: v !== "all" ? 600 : 400,
+                        fontSize: "0.76rem",
+                      }}
+                    />
                   </div>
                 ))}
               </div>
@@ -3721,6 +3757,7 @@ const SchoolAdminSupport = () => {
                           key={`msg-${msg._id}`}
                           msg={msg}
                           selectedTicket={selectedTicket}
+                          allMessages={messages[selectedTicket._id] || []}
                           onReply={setReplyingTo}
                           onDelete={setDeleteTarget}
                           token={token}
@@ -3841,6 +3878,7 @@ const SchoolAdminSupport = () => {
                         <Paperclip style={{ width: 16, height: 16 }} />
                         <input
                           type="file"
+                          className="hidden"
                           style={{ display: "none" }}
                           multiple
                           onChange={pickFiles}
@@ -3888,6 +3926,7 @@ const SchoolAdminSupport = () => {
                       </button>
                       <input
                         type="text"
+                        className="input-reset"
                         placeholder={
                           isListening
                             ? "Listening..."
@@ -3899,6 +3938,7 @@ const SchoolAdminSupport = () => {
                         }
                         style={{
                           flex: 1,
+                          margin: 0,
                           height: 38,
                           boxSizing: "border-box",
                           border: `1.5px solid ${selectedNeedsReply ? "#93c5fd" : "#d1d5db"}`,
@@ -3914,8 +3954,6 @@ const SchoolAdminSupport = () => {
                           background: "#fff",
                           color: "#1f2937",
                           transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                          display: "flex",
-                          alignItems: "center",
                         }}
                         onFocus={(e) => {
                           e.target.style.borderColor = selectedNeedsReply
@@ -4231,10 +4269,12 @@ const SchoolAdminSupport = () => {
                     background: "#f9fafb",
                     padding: "12px",
                     borderRadius: 8,
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
                     margin: 0,
                   }}
                 >
-                  {ticketDetails.description}
+                  {formatSupportMessageText(ticketDetails.description)}
                 </p>
               </div>
               {ticketDetails.escalated && (

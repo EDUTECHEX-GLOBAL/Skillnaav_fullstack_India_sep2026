@@ -368,7 +368,7 @@ const CustomInternshipCertificateManager = () => {
   ];
 
   return (
-    <div className="w-full min-h-screen bg-[#fafbfc] font-sans pb-32 sm:pb-24">
+    <div className="w-full min-h-screen bg-[#fafbfc] font-sans pb-32 sm:pb-24 overflow-x-hidden">
       {/* ── Image Lightbox ── */}
       <AnimatePresence>
         {lightboxData && (
@@ -545,7 +545,7 @@ const CustomInternshipCertificateManager = () => {
       </div>
 
       {/* ── Content Area ── */}
-      <div className="max-w-6xl mx-auto px-3 sm:px-8 pt-5 sm:pt-8">
+      <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 pt-5 sm:pt-8 w-full min-w-0">
         <AnimatePresence mode="wait">
           {/* ─────────── UPLOAD TAB ─────────── */}
           {activeTab === "upload" && (
@@ -556,10 +556,10 @@ const CustomInternshipCertificateManager = () => {
               exit="hidden"
               variants={scaleIn}
             >
-              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 sm:gap-7">
+              <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 sm:gap-7">
                 {/* Upload form */}
-                <div className="lg:col-span-3">
-                  <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-7 md:p-8 shadow-sm">
+                <div className="lg:col-span-3 min-w-0">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 md:p-8 shadow-sm">
                     <h2 className="text-base sm:text-lg font-bold text-slate-900 mb-5 sm:mb-6 flex items-center gap-2">
                       <Upload size={20} className="text-indigo-500 shrink-0" />
                       Upload New Design
@@ -744,27 +744,29 @@ const CustomInternshipCertificateManager = () => {
                       </AnimatePresence>
 
                       {/* Save button */}
-                      <motion.button
-                        whileHover={{ scale: 1.01 }}
-                        whileTap={{ scale: 0.97 }}
-                        type="button"
-                        onClick={handleAddCertificate}
-                        disabled={isSaving}
-                        className="w-full flex items-center justify-center gap-2 h-12 rounded-xl text-white text-sm font-bold shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-60 disabled:cursor-not-allowed relative z-10"
-                        style={{
-                          background:
-                            "linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a855f7 100%)",
-                        }}
-                      >
-                        <Sparkles size={16} />
-                        {isSaving ? "Saving..." : "Save Certificate Design"}
-                      </motion.button>
+                      <div className="pt-2">
+                        <motion.button
+                          whileHover={{ scale: 1.01 }}
+                          whileTap={{ scale: 0.97 }}
+                          type="button"
+                          onClick={handleAddCertificate}
+                          disabled={isSaving}
+                          className="w-full flex items-center justify-center gap-2 h-12 rounded-xl text-white text-sm font-bold shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-60 disabled:cursor-not-allowed relative z-10"
+                          style={{
+                            background:
+                              "linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a855f7 100%)",
+                          }}
+                        >
+                          <Sparkles size={16} />
+                          {isSaving ? "Saving..." : "Save Certificate Design"}
+                        </motion.button>
+                      </div>
                     </div>
                   </div>
                 </div>
 
                 {/* Right column: Preview + Tips */}
-                <div className="lg:col-span-2 space-y-6">
+                <div className="lg:col-span-2 min-w-0 space-y-5 sm:space-y-6">
                   {/* Preview */}
                   <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm">
                     <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2">
@@ -861,22 +863,22 @@ const CustomInternshipCertificateManager = () => {
                   </div>
 
                   {/* Logo Download */}
-                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex flex-col gap-3.5 overflow-hidden">
+                    <div className="min-w-0">
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-1">
                         Edutechex Official Logo
                       </h3>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 leading-relaxed">
                         Download the Edutechex logo to add to your custom certificates.
                       </p>
                     </div>
                     <a
                       href={edutechexLogo}
                       download="Edutech-logo.png"
-                      className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white transition-colors text-sm font-bold shadow-sm"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white transition-colors text-sm font-bold shadow-sm whitespace-nowrap"
                     >
-                      <Download size={16} />
-                      Download Logo
+                      <Download size={16} className="shrink-0" />
+                      <span>Download Logo</span>
                     </a>
                   </div>
                 </div>
@@ -1009,7 +1011,7 @@ const CustomInternshipCertificateManager = () => {
                 </motion.div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+                  <div className="grid gap-4 sm:gap-6 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
                     {paginatedItems.map((item, i) => (
                       <motion.div
                         key={item._id}
@@ -1017,7 +1019,7 @@ const CustomInternshipCertificateManager = () => {
                         initial="hidden"
                         animate="visible"
                         variants={fadeUp}
-                        className="group flex h-full flex-col bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-xl hover:shadow-indigo-500/8 hover:border-indigo-200 transition-all duration-300 relative"
+                        className="group flex h-full w-full min-w-0 flex-col bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-xl hover:shadow-indigo-500/8 hover:border-indigo-200 transition-all duration-300 relative"
                       >
                         {/* Image */}
                         <div
@@ -1061,7 +1063,7 @@ const CustomInternshipCertificateManager = () => {
                         </div>
 
                         {/* Card body */}
-                        <div className="flex flex-1 flex-col p-4">
+                        <div className="flex flex-1 flex-col p-4 min-w-0">
                           <h4
                             className="text-[15px] font-bold text-slate-900 truncate"
                             title={item.name}
@@ -1088,8 +1090,8 @@ const CustomInternshipCertificateManager = () => {
 
                           <div className="mt-auto flex flex-col gap-3 pt-4">
                             <div className="border-t border-slate-100" />
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <span className="text-xs text-slate-500 font-semibold flex items-center gap-1.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
+                              <span className="text-xs text-slate-500 font-semibold flex items-center gap-1.5 shrink-0">
                                 <Calendar size={12} />
                                 {new Date(item.createdAt).toLocaleDateString(
                                   "en-GB",
@@ -1101,7 +1103,7 @@ const CustomInternshipCertificateManager = () => {
                                 whileTap={{ scale: 0.92 }}
                                 onClick={() => openDeleteConfirmation(item)}
                                 disabled={isDeleting}
-                                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-500 hover:text-white border border-rose-100 hover:border-rose-500 px-3 py-1.5 rounded-lg transition-all duration-200 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="inline-flex shrink-0 items-center justify-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-500 hover:text-white border border-rose-100 hover:border-rose-500 px-3 py-1.5 rounded-lg transition-all duration-200 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                               >
                                 <Trash2 size={13} />
                                 Delete

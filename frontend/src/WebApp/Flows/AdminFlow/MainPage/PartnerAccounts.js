@@ -3,6 +3,7 @@ import axios from "../../../../api/axiosInstance";
 import jsPDF from "jspdf";
 import {
   AiOutlineCheck,
+  AiOutlineClose,
   AiOutlineCloseCircle,
   AiOutlineSearch,
   AiOutlineFilePdf,
@@ -185,18 +186,265 @@ const PartnerManagement = () => {
   const downloadPDF = () => {
     if (!selectedPartner) return;
 
-    const doc = new jsPDF();
-    doc.text("Partner Details", 20, 20);
-    doc.text(`University: ${selectedPartner.universityName}`, 20, 35);
-    doc.text(`Email: ${selectedPartner.email}`, 20, 45);
-    doc.text(
-      `Institution ID: ${selectedPartner.institutionId || "N/A"}`,
-      20,
-      55,
-    );
-    doc.text(`Status: ${selectedPartner.status || "Pending"}`, 20, 65);
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    const PW = 210;
+    const PH = 297;
+    const MX = 18;
+    const CW = PW - MX * 2;
 
-    doc.save(`${selectedPartner.universityName}_Partner.pdf`);
+    const C = {
+      navy: [30, 45, 78],
+      brand: [59, 111, 219],
+      accent: [91, 141, 239],
+      lightBg: [244, 247, 254],
+      midGrey: [100, 116, 139],
+      lightGrey: [203, 213, 225],
+      textDark: [15, 23, 42],
+      white: [255, 255, 255],
+      green: [6, 95, 70],
+      greenBg: [209, 250, 229],
+      red: [153, 27, 27],
+      redBg: [254, 226, 226],
+      amber: [146, 64, 14],
+      amberBg: [254, 243, 199],
+    };
+
+    const setFill = (arr) => doc.setFillColor(...arr);
+    const setDraw = (arr) => doc.setDrawColor(...arr);
+    const setTxt = (arr) => doc.setTextColor(...arr);
+
+    // ── HEADER BANNER ────────────────────────────────────────────────────────
+    const bannerH = 54;
+    setFill(C.navy);
+    doc.rect(0, 0, PW, bannerH, "F");
+
+    setFill(C.brand);
+    doc.setGState(doc.GState({ opacity: 0.18 }));
+    doc.triangle(PW * 0.58, 0, PW, 0, PW * 0.75, bannerH, "F");
+    doc.triangle(PW * 0.75, bannerH, PW, 0, PW, bannerH, "F");
+    doc.setGState(doc.GState({ opacity: 1 }));
+
+    // Avatar circle
+    const partnerTitle =
+      selectedPartner.universityName || selectedPartner.name || "Partner";
+    const ax = MX + 14;
+    const ay = bannerH / 2;
+    setFill(C.accent);
+    doc.circle(ax, ay, 13, "F");
+
+    const words = partnerTitle.trim().split(/\s+/).filter(Boolean);
+    const initials = (
+      (words[0]?.[0] || "P") +
+      (words.length > 1 ? words[words.length - 1][0] : "")
+    ).toUpperCase();
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    setTxt(C.white);
+    doc.text(initials, ax, ay, { align: "center", baseline: "middle" });
+
+    // Title + Email
+    const nx = ax + 19;
+    const headerMaxW = PW - MX - nx - 42;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    setTxt(C.white);
+    const titleLines = doc.splitTextToSize(partnerTitle, Math.max(headerMaxW, 65));
+    doc.text(titleLines[0] || partnerTitle, nx, 20);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    setTxt(C.lightGrey);
+    doc.text(selectedPartner.email || "", nx, 28.5);
+
+    // Status pill
+    const status = selectedPartner.status || "Pending";
+    const [pillBg, pillFg] =
+      status === "Approved"
+        ? [C.greenBg, C.green]
+        : status === "Rejected"
+        ? [C.redBg, C.red]
+        : [C.amberBg, C.amber];
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    const pillW = Math.max(doc.getTextWidth(status) + 8, 22);
+    const pillH = 7;
+    const pillY = 34.5;
+    setFill(pillBg);
+    doc.roundedRect(nx, pillY, pillW, pillH, 2, 2, "F");
+    setTxt(pillFg);
+    doc.text(status, nx + pillW / 2, pillY + pillH / 2, {
+      align: "center",
+      baseline: "middle",
+    });
+
+    // Portal & Date Stamp
+    const today = new Date().toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    setTxt(C.lightGrey);
+    doc.text(`Generated: ${today}`, PW - MX, 10, { align: "right" });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    setTxt(C.accent);
+    doc.text("EDUTECHEX ADMIN PORTAL", PW - MX, 18, { align: "right" });
+
+    // ── SECTION CARD HELPER ──────────────────────────────────────────────────
+    const sectionCard = (title, rows, x, y, w) => {
+      const visible = rows.filter(
+        ([, v]) => v !== undefined && v !== null && String(v).trim() !== "",
+      );
+      if (!visible.length) return y;
+
+      const baseRowH = 9.5;
+      const lineH = 4.2;
+      const padX = 5;
+      const padTop = 9;
+      const padBot = 4;
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      const maxLblW = visible.reduce(
+        (mx, [label]) => Math.max(mx, doc.getTextWidth(String(label))),
+        0,
+      );
+      const labelW = Math.min(w * 0.38, Math.max(20, maxLblW + 4));
+      const valX = x + padX + 3 + labelW;
+      const valW = w - padX * 2 - labelW - 3;
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      const preparedRows = visible.map(([label, value]) => {
+        const wrappedLines = doc.splitTextToSize(String(value), valW);
+        const rh = Math.max(baseRowH, 5.2 + wrappedLines.length * lineH);
+        return { label: String(label), lines: wrappedLines, rowH: rh };
+      });
+
+      const totalRowsH = preparedRows.reduce((sum, r) => sum + r.rowH, 0);
+      const cardH = padTop + totalRowsH + padBot;
+
+      setFill(C.lightBg);
+      doc.roundedRect(x, y, w, cardH, 3, 3, "F");
+      setFill(C.brand);
+      doc.roundedRect(x, y, 3, cardH, 1, 1, "F");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.2);
+      setTxt(C.brand);
+      doc.text(title.toUpperCase(), x + padX + 3, y + 6.5);
+
+      setDraw(C.lightGrey);
+      doc.setLineWidth(0.3);
+      doc.line(x + padX + 3, y + padTop - 1, x + w - padX, y + padTop - 1);
+
+      let curRowTop = y + padTop;
+      preparedRows.forEach(({ label, lines, rowH }, i) => {
+        const ry = curRowTop + 6;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        setTxt(C.midGrey);
+        const lblText = doc.splitTextToSize(label, labelW - 2)[0] || label;
+        doc.text(lblText, x + padX + 3, ry);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        setTxt(C.textDark);
+        lines.forEach((line, li) => {
+          doc.text(line, valX, ry + li * lineH);
+        });
+
+        curRowTop += rowH;
+        if (i < preparedRows.length - 1) {
+          setDraw(C.lightGrey);
+          doc.setLineWidth(0.2);
+          doc.line(x + padX + 3, curRowTop + 0.5, x + w - padX, curRowTop + 0.5);
+        }
+      });
+
+      return y + cardH + 6;
+    };
+
+    // ── TWO-COLUMN BODY ──────────────────────────────────────────────────────
+    const colGap = 5;
+    const colW = (CW - colGap) / 2;
+    const col1X = MX;
+    const col2X = MX + colW + colGap;
+    const bodyStartY = bannerH + 10;
+
+    const reviewState =
+      status === "Approved"
+        ? "Verified by Admin"
+        : status === "Rejected"
+        ? "Rejected by Admin"
+        : "Pending Admin Review";
+
+    const joinedDate = selectedPartner.createdAt
+      ? new Date(selectedPartner.createdAt).toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        })
+      : "";
+
+    sectionCard(
+      "Partner Organization",
+      [
+        ["University", selectedPartner.universityName || "Not provided"],
+        selectedPartner.name && selectedPartner.name !== selectedPartner.universityName
+          ? ["Partner Name", selectedPartner.name]
+          : null,
+        ["Institution ID", selectedPartner.institutionId || "N/A"],
+        ["Status", status],
+      ].filter(Boolean),
+      col1X,
+      bodyStartY,
+      colW,
+    );
+
+    sectionCard(
+      "Contact & Verification",
+      [
+        ["Email", selectedPartner.email || "Not provided"],
+        ["Verification", reviewState],
+        joinedDate ? ["Registered On", joinedDate] : null,
+      ].filter(Boolean),
+      col2X,
+      bodyStartY,
+      colW,
+    );
+
+    // ── FOOTER ───────────────────────────────────────────────────────────────
+    const footerY = PH - 14;
+    setDraw(C.lightGrey);
+    doc.setLineWidth(0.3);
+    doc.line(MX, footerY - 4, PW - MX, footerY - 4);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.5);
+    setTxt(C.midGrey);
+    doc.text(
+      "This document is confidential and intended for administrative use only.",
+      PW / 2,
+      footerY,
+      { align: "center" },
+    );
+    doc.setFont("helvetica", "bold");
+    setTxt(C.navy);
+    doc.text(
+      `Edutechex · Partner Application Profile · ${today}`,
+      PW / 2,
+      footerY + 4,
+      { align: "center" },
+    );
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    setTxt(C.midGrey);
+    doc.text("Page 1", PW - MX, footerY + 4, { align: "right" });
+
+    const safeFileName = partnerTitle.replace(/[\\/:*?"<>|]/g, "_");
+    doc.save(`${safeFileName}_Partner.pdf`);
   };
 
   // ---------------- LOADING ----------------
@@ -276,8 +524,18 @@ const PartnerManagement = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search..."
               autoComplete="on"
-              className="!mt-0 w-full pl-12 pr-4 py-3.5 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all font-poppins placeholder-gray-500 truncate"
+              className="!mt-0 w-full pl-12 pr-10 py-3.5 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all font-poppins placeholder-gray-500 truncate"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              >
+                <AiOutlineClose size={18} />
+              </button>
+            )}
           </div>
         </div>
 

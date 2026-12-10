@@ -246,7 +246,10 @@ exports.getMessages = async (req, res) => {
       return res.status(400).json({ message: "Invalid ticket ID" });
     }
 
-    const raw = await Message.find({ ticketId }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
     const messages = decryptMessages(raw).map(msg => ({
       ...msg,
       attachments: (msg.attachments || []).map(({ data: _omit, ...meta }) => meta),
@@ -290,9 +293,13 @@ exports.sendAdminMessage = async (req, res) => {
       senderRole: "admin",
       text:       text?.trim() || "",
       attachments,
-      replyTo:    replyTo || null,
+      replyTo:    replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : null,
       read:       false,
     });
+
+    if (doc.replyTo) {
+      await doc.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
 
     const safeMessage = stripBinary ? stripBinary(decryptMessage(doc.toObject())) : decryptMessage(doc.toObject());
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import axios from "../../../../api/axiosInstance";
 import Modal from "react-modal";
 import defaultCompanyLogo from "../../../../assets/default-company-logo.png";
@@ -232,8 +233,13 @@ const CompLabel = ({ i }) => {
   if (i.internshipType === "FREE")
     return <span className="text-gray-500">Unpaid / Free</span>;
   const c = i.compensationDetails;
+  const formatFreq = (freq) => {
+    if (!freq) return "";
+    const clean = String(freq).toLowerCase().replace(/_/g, "-");
+    return clean === "one-time" ? " (one-time)" : ` / ${clean}`;
+  };
   const text = c?.amount
-    ? `${c.amount} INR / ${(c.frequency || "").toLowerCase()}`
+    ? `${c.amount} INR${formatFreq(c.frequency)}`
     : "Amount not specified";
   return (
     <span
@@ -396,14 +402,20 @@ const CustomSelect = ({
           ) : (
             normalizedOptions.map((opt) => {
               const isSelected = String(value) === String(opt.value);
+              const isDisabled = Boolean(opt.disabled);
               return (
                 <div
                   key={opt.value}
-                  onClick={() => handleSelect(opt.value)}
-                  className={`px-3 py-2 text-sm cursor-pointer transition-colors break-words leading-relaxed ${
-                    isSelected
-                      ? "bg-indigo-50 text-indigo-700 font-medium"
-                      : "text-gray-700 hover:bg-indigo-50/70 hover:text-indigo-600"
+                  onClick={() => {
+                    if (isDisabled) return;
+                    handleSelect(opt.value);
+                  }}
+                  className={`px-3 py-2 text-sm transition-colors break-words leading-relaxed ${
+                    isDisabled
+                      ? "opacity-40 cursor-not-allowed bg-gray-50 text-gray-400 select-none"
+                      : isSelected
+                      ? "bg-indigo-50 text-indigo-700 font-medium cursor-pointer"
+                      : "text-gray-700 hover:bg-indigo-50/70 hover:text-indigo-600 cursor-pointer"
                   }`}
                 >
                   {opt.label}
@@ -445,6 +457,9 @@ const DateInput = ({ label, value, onChange, min }) => {
             if (!date) {
               onChange("");
             } else {
+              if (parsedMin && date < parsedMin) {
+                return;
+              }
               const y = date.getFullYear();
               const m = String(date.getMonth() + 1).padStart(2, "0");
               const d = String(date.getDate()).padStart(2, "0");
@@ -457,6 +472,7 @@ const DateInput = ({ label, value, onChange, min }) => {
           popperPlacement="bottom-start"
           popperModifiers={[datePickerSameWidthModifier]}
           popperClassName="!z-[9999]"
+          onKeyDown={(e) => e.preventDefault()}
           className="w-full h-10 box-border px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white text-gray-700 cursor-pointer"
           wrapperClassName="w-full"
         />
@@ -575,7 +591,7 @@ const QualTagInput = ({ qualifications, onChange }) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // VIEW MODAL BODY
 // ═══════════════════════════════════════════════════════════════════════════════
-const ViewModalBody = ({ internship: i, onEdit, onClose }) => (
+const ViewModalBody = ({ internship: i, onEdit, onDelete, onClose }) => (
   <>
     {/* ── Gradient hero header ── */}
     <div className="flex-shrink-0 relative bg-gradient-to-r from-indigo-600 to-purple-600 px-6 pt-6 pb-6 rounded-t-2xl">
@@ -854,7 +870,17 @@ const ViewModalBody = ({ internship: i, onEdit, onClose }) => (
     </div>
 
     {/* ── Sticky footer ── */}
-    <div className="flex-shrink-0 flex justify-end items-center px-6 py-4 border-t bg-white rounded-b-2xl">
+    <div className="flex-shrink-0 flex justify-between items-center px-6 py-4 border-t bg-white rounded-b-2xl">
+      <button
+        type="button"
+        onClick={() => onDelete && onDelete(i._id)}
+        className="flex items-center justify-center gap-2 px-6 py-2 rounded-full bg-slate-600 hover:bg-slate-700 text-white font-semibold text-sm transition shadow-sm cursor-pointer active:scale-95"
+        style={{ fontFamily: "'Poppins', sans-serif" }}
+      >
+        <FontAwesomeIcon icon={faTrash} className="text-xs" />
+        Delete
+      </button>
+
       <button
         onClick={onEdit}
         className="flex items-center gap-2 px-5 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition font-semibold"
@@ -876,6 +902,8 @@ const EditModalBody = ({
   onSave,
   onBack,
   onClose,
+  planType = "Freemium",
+  showNotification,
 }) => {
   const logoInputRef = useRef(null);
   const descRef = useRef(null);
@@ -942,6 +970,16 @@ const EditModalBody = ({
   }, [si.internshipType, si.compensationDetails, updateField]);
 
   const handleTypeChange = (value) => {
+    if (planType === "Freemium" && value === "PAID") {
+      if (showNotification) {
+        showNotification(
+          "Freemium partners cannot post or update to Paid internships. Please upgrade your plan to unlock Paid internships.",
+          "Upgrade Required",
+          "error"
+        );
+      }
+      return;
+    }
     updateField("internshipType", value);
     updateField("compensationDetails.type", value);
     if (value === "FREE") {
@@ -1144,6 +1182,13 @@ const EditModalBody = ({
             label="Start Date"
             value={si.startDate ? String(si.startDate).slice(0, 10) : ""}
             onChange={(val) => handleDateChange("startDate", val)}
+            min={(() => {
+              const now = new Date();
+              const y = now.getFullYear();
+              const m = String(now.getMonth() + 1).padStart(2, "0");
+              const d = String(now.getDate()).padStart(2, "0");
+              return `${y}-${m}-${d}`;
+            })()}
           />
           <DateInput
             label="End Date"
@@ -1242,15 +1287,32 @@ const EditModalBody = ({
             <CustomSelect
               value={si.internshipType || "FREE"}
               onChange={(e) => handleTypeChange(e.target.value)}
-              options={[
-                { value: "FREE", label: "Free" },
-                { value: "STIPEND", label: "Stipend" },
-                { value: "PAID", label: "Paid" },
-              ]}
+              options={
+                planType === "Freemium"
+                  ? [
+                      { value: "FREE", label: "Free" },
+                      { value: "STIPEND", label: "Stipend" },
+                      {
+                        value: "PAID",
+                        label: "Paid (Upgrade to unlock)",
+                        disabled: true,
+                      },
+                    ]
+                  : [
+                      { value: "FREE", label: "Free" },
+                      { value: "STIPEND", label: "Stipend" },
+                      { value: "PAID", label: "Paid" },
+                    ]
+              }
               placeholder="Select Type"
               className="w-full"
               buttonClassName="border border-gray-200 rounded-lg px-3 py-2 text-sm h-10"
             />
+            {planType === "Freemium" && (
+              <p className="text-[11px] text-gray-400 mt-1">
+                Upgrade required to post Paid internships.
+              </p>
+            )}
           </div>
         </div>
 
@@ -1263,21 +1325,39 @@ const EditModalBody = ({
                   className="block text-xs font-semibold text-gray-600 mb-1"
                   style={{ fontFamily: "'Poppins', sans-serif" }}
                 >
-                  Amount
+                  Amount <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="number"
-                  placeholder="0"
-                  value={si.compensationDetails?.amount || ""}
-                  onChange={(e) =>
+                  min="1"
+                  placeholder="Enter amount"
+                  value={
+                    si.compensationDetails?.amount !== undefined &&
+                    si.compensationDetails?.amount !== null
+                      ? si.compensationDetails.amount
+                      : ""
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
                     updateField(
                       "compensationDetails.amount",
-                      Number(e.target.value),
-                    )
-                  }
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 mt-0 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                      val === "" ? "" : Number(val)
+                    );
+                  }}
+                  className={`w-full border rounded-lg px-3 py-2 mt-0 text-sm focus:outline-none focus:ring-2 ${
+                    !si.compensationDetails?.amount ||
+                    Number(si.compensationDetails?.amount) <= 0
+                      ? "border-red-500 focus:ring-red-400 bg-red-50/20"
+                      : "border-gray-200 focus:ring-indigo-400"
+                  }`}
                   style={{ fontFamily: "'Poppins', sans-serif" }}
                 />
+                {(!si.compensationDetails?.amount ||
+                  Number(si.compensationDetails?.amount) <= 0) && (
+                  <p className="text-red-500 text-xs mt-1 font-medium">
+                    Amount is required and must be greater than 0
+                  </p>
+                )}
               </div>
               <div>
                 <label
@@ -1360,19 +1440,38 @@ const EditModalBody = ({
         <FormSectionLabel icon={faAddressCard}>Contact</FormSectionLabel>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { label: "Name", field: "contactInfo.name", type: "text" },
-            { label: "Email", field: "contactInfo.email", type: "email" },
-            { label: "Phone", field: "contactInfo.phone", type: "text" },
-          ].map(({ label, field, type }) => (
+            {
+              label: "Name",
+              field: "contactInfo.name",
+              type: "text",
+              error: validateContactName(si.contactInfo?.name),
+            },
+            {
+              label: "Email",
+              field: "contactInfo.email",
+              type: "email",
+              error: validateEmail(si.contactInfo?.email),
+            },
+            {
+              label: "Phone",
+              field: "contactInfo.phone",
+              type: "text",
+              error: validateContactPhone(
+                si.contactInfo?.phone,
+                si.country || "India"
+              ),
+            },
+          ].map(({ label, field, type, error }) => (
             <div key={field}>
               <label
                 className="block text-xs font-semibold text-gray-600 mb-1"
                 style={{ fontFamily: "'Poppins', sans-serif" }}
               >
-                {label}
+                {label} <span className="text-red-500">*</span>
               </label>
               <input
                 type={type}
+                required
                 value={si.contactInfo?.[field.split(".")[1]] || ""}
                 onChange={(e) => updateField(field, e.target.value)}
                 maxLength={
@@ -1382,9 +1481,16 @@ const EditModalBody = ({
                     ? 80
                     : 25
                 }
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+                  error
+                    ? "border-red-500 focus:ring-red-400 bg-red-50/20"
+                    : "border-gray-200 focus:ring-indigo-400"
+                }`}
                 style={{ fontFamily: "'Poppins', sans-serif" }}
               />
+              {error && (
+                <p className="text-red-500 text-xs mt-1 font-medium">{error}</p>
+              )}
             </div>
           ))}
         </div>
@@ -1429,6 +1535,46 @@ const YourJobPosts = () => {
   const [modalMode, setModalMode] = useState("view");
   const [openMenuId, setOpenMenuId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [notificationModal, setNotificationModal] = useState(null);
+
+  const showNotification = (message, title = "Validation Notice", type = "error") => {
+    setNotificationModal({ message, title, type });
+  };
+
+  const getPartnerPlanType = () => {
+    try {
+      const pi =
+        JSON.parse(localStorage.getItem("partnerInfo")) ||
+        JSON.parse(localStorage.getItem("userInfo"));
+      return pi?.planType || "Freemium";
+    } catch (_) {
+      return "Freemium";
+    }
+  };
+
+  const [planType, setPlanType] = useState(getPartnerPlanType);
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        if (token) {
+          const res = await axios.get("/api/partners/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.data?.planType) {
+            setPlanType(res.data.planType);
+            const existing = JSON.parse(localStorage.getItem("partnerInfo")) || {};
+            localStorage.setItem(
+              "partnerInfo",
+              JSON.stringify({ ...existing, planType: res.data.planType })
+            );
+          }
+        }
+      } catch (_) {}
+    };
+    fetchProfile();
+  }, []);
 
   const [currentPage, setCurrentPage] = useState(1);
   const applicationsPerPage = 12;
@@ -1641,36 +1787,40 @@ const YourJobPosts = () => {
 
     const titleErr = validateJobTitle(selectedInternship.jobTitle || "");
     if (titleErr) {
-      alert(titleErr);
+      showNotification(titleErr, "Validation Notice", "error");
       return;
     }
     const companyErr = validateCompanyName(selectedInternship.companyName || "");
     if (companyErr) {
-      alert(companyErr);
+      showNotification(companyErr, "Validation Notice", "error");
       return;
     }
 
-    if (selectedInternship.contactInfo?.name) {
-      const cNameErr = validateContactName(selectedInternship.contactInfo.name);
-      if (cNameErr) {
-        alert(cNameErr);
-        return;
-      }
+    const cNameErr = validateContactName(selectedInternship.contactInfo?.name);
+    if (cNameErr) {
+      showNotification(cNameErr, "Validation Notice", "error");
+      return;
     }
-    if (selectedInternship.contactInfo?.email) {
-      const cEmailErr = validateEmail(selectedInternship.contactInfo.email);
-      if (cEmailErr) {
-        alert(cEmailErr);
-        return;
-      }
+    const cEmailErr = validateEmail(selectedInternship.contactInfo?.email);
+    if (cEmailErr) {
+      showNotification(cEmailErr, "Validation Notice", "error");
+      return;
     }
-    if (selectedInternship.contactInfo?.phone) {
-      const cPhoneErr = validateContactPhone(
-        selectedInternship.contactInfo.phone,
-        selectedInternship.country || "India"
-      );
-      if (cPhoneErr) {
-        alert(cPhoneErr);
+    const cPhoneErr = validateContactPhone(
+      selectedInternship.contactInfo?.phone,
+      selectedInternship.country || "India"
+    );
+    if (cPhoneErr) {
+      showNotification(cPhoneErr, "Validation Notice", "error");
+      return;
+    }
+
+    if (selectedInternship.startDate) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const s = new Date(String(selectedInternship.startDate).slice(0, 10) + "T00:00:00");
+      if (!isNaN(s.getTime()) && s < today) {
+        showNotification("Start Date cannot be a past date.", "Validation Notice", "error");
         return;
       }
     }
@@ -1680,7 +1830,41 @@ const YourJobPosts = () => {
       const e = new Date(String(selectedInternship.endDateOrDuration).slice(0, 10) + "T00:00:00");
       const minEnd = addOneMonth(s);
       if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < minEnd) {
-        alert("Internship duration must be at least 1 month.");
+        showNotification("Internship duration must be at least 1 month.", "Validation Notice", "error");
+        return;
+      }
+    }
+
+    const currentType = (
+      selectedInternship.internshipType ||
+      selectedInternship.compensationDetails?.type ||
+      ""
+    ).toUpperCase();
+
+    if (planType === "Freemium" && currentType === "PAID") {
+      showNotification(
+        "Freemium partners cannot post or update to Paid internships. Please upgrade your plan to unlock Paid internships.",
+        "Upgrade Required",
+        "error"
+      );
+      return;
+    }
+
+    if (currentType === "STIPEND" || currentType === "PAID") {
+      const amt = Number(selectedInternship.compensationDetails?.amount);
+      if (
+        selectedInternship.compensationDetails?.amount === undefined ||
+        selectedInternship.compensationDetails?.amount === null ||
+        selectedInternship.compensationDetails?.amount === "" ||
+        isNaN(amt) ||
+        amt <= 0
+      ) {
+        const typeLabel = currentType === "PAID" ? "Paid" : "Stipend";
+        showNotification(
+          `Please enter a valid compensation amount greater than 0 for ${typeLabel} internships.`,
+          "Validation Notice",
+          "error"
+        );
         return;
       }
     }
@@ -1726,9 +1910,10 @@ const YourJobPosts = () => {
         compensationDetails && internshipType !== "FREE"
           ? {
               ...compensationDetails,
+              amount: Number(compensationDetails.amount),
               currency: "INR",
             }
-          : compensationDetails,
+          : { type: "FREE", amount: 0, currency: null, frequency: null },
       qualifications,
       contactInfo,
       imgUrl,
@@ -1747,8 +1932,20 @@ const YourJobPosts = () => {
       // Also update the selected internship so the view modal reflects pending status
       setSelectedInternship(response.data);
       setModalMode("view");
+      const isLive = Boolean(
+        response.data?.adminApproved || response.data?.adminStatus === "approved"
+      );
+      showNotification(
+        isLive
+          ? "Internship post updated successfully and is live."
+          : "Internship post updated successfully and submitted for review.",
+        "Success",
+        "success"
+      );
     } catch (error) {
       console.error("Error updating internship:", error);
+      const errMsg = error.response?.data?.message || "Failed to update internship. Please try again.";
+      showNotification(errMsg, "Validation Notice", "error");
     }
   };
 
@@ -1886,11 +2083,11 @@ const YourJobPosts = () => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
           {internships.map((internship) => (
             <div
               key={internship._id}
-              className="bg-white p-5 rounded-xl shadow-sm border border-gray-100
+              className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100
                    hover:shadow-md hover:border-indigo-100 transition-all duration-200 flex flex-col relative"
               style={{ fontFamily: "'Poppins', sans-serif" }}
             >
@@ -1930,11 +2127,11 @@ const YourJobPosts = () => {
               </div>
 
               {/* Logo / Image */}
-              <div className="mb-4 w-full h-32 flex items-center justify-center overflow-hidden">
+              <div className="mb-4 w-full h-28 sm:h-32 flex items-center justify-center overflow-hidden">
                 <img
                   src={internship.imgUrl || defaultCompanyLogo}
                   alt={internship.jobTitle}
-                  className="max-h-28 max-w-full object-contain p-2"
+                  className="max-h-24 sm:max-h-28 max-w-full object-contain p-2"
                   width="200"
                   height="112"
                   loading="lazy"
@@ -1942,32 +2139,40 @@ const YourJobPosts = () => {
               </div>
 
               {/* Title + Company */}
-              <h3 className="text-[15px] font-bold text-gray-900 leading-snug mb-0.5">
+              <h3 className="text-[15px] font-bold text-gray-900 leading-snug mb-1 line-clamp-2 break-words">
                 {internship.jobTitle}
               </h3>
               <div className="flex flex-col gap-1 mb-3">
-                <div className="text-xs font-medium text-indigo-500 flex items-center gap-1">
-                  <FontAwesomeIcon
-                    icon={faBriefcase}
-                    className="text-[9px] text-indigo-300 shrink-0"
-                  />
-                  <span className="truncate">{internship.companyName}</span>
-                  <span className="text-gray-300 mx-0.5 shrink-0">·</span>
-                  <FontAwesomeIcon
-                    icon={faLocationDot}
-                    className="text-[9px] text-gray-300 shrink-0"
-                  />
-                  <span className="text-gray-400 font-normal truncate">
-                    {internship.location}
-                  </span>
+                <div className="text-xs font-medium text-indigo-500 flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <FontAwesomeIcon
+                      icon={faBriefcase}
+                      className="text-[9px] text-indigo-300 shrink-0"
+                    />
+                    <span className="truncate max-w-[120px] sm:max-w-[160px]">{internship.companyName}</span>
+                  </div>
+                  {internship.location && (
+                    <>
+                      <span className="text-gray-300 shrink-0">·</span>
+                      <div className="flex items-center gap-1 min-w-0">
+                        <FontAwesomeIcon
+                          icon={faLocationDot}
+                          className="text-[9px] text-gray-300 shrink-0"
+                        />
+                        <span className="text-gray-400 font-normal truncate max-w-[120px] sm:max-w-[160px]">
+                          {internship.location}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
-                <p className="text-[10px] text-gray-400 whitespace-nowrap">
+                <p className="text-[10px] text-gray-400">
                   ID: {internship._id}
                 </p>
               </div>
 
               {/* Badges */}
-              <div className="flex flex-wrap gap-1.5 mb-4">
+              <div className="flex flex-wrap items-center gap-1.5 mb-4">
                 <ModePill mode={internship.internshipMode} />
                 <TypePill type={internship.internshipType} />
                 {internship.classification && (
@@ -1979,41 +2184,47 @@ const YourJobPosts = () => {
               </div>
 
               {/* Details */}
-              <div className="space-y-1.5 mb-4">
-                <p className="text-xs text-gray-600 flex items-center gap-1.5">
+              <div className="space-y-2 mb-4 text-xs text-gray-600">
+                <div className="flex items-start gap-1.5">
                   <FontAwesomeIcon
                     icon={faClock}
-                    className="text-gray-300 w-3.5 text-center"
+                    className="text-gray-400 w-3.5 mt-0.5 text-center shrink-0"
                   />
-                  <span className="font-semibold text-gray-700">Duration:</span>{" "}
-                  {internship.duration || "—"}
-                </p>
-                <p className="text-xs text-gray-600 flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1 break-words">
+                    <span className="font-semibold text-gray-700">Duration:</span>{" "}
+                    <span>{internship.duration || "—"}</span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-1.5">
                   <FontAwesomeIcon
                     icon={faCoins}
-                    className="text-gray-300 w-3.5 text-center"
+                    className="text-gray-400 w-3.5 mt-0.5 text-center shrink-0"
                   />
-                  <span className="font-semibold text-gray-700">
-                    Compensation:
-                  </span>{" "}
-                  <CompLabel i={internship} />
-                </p>
+                  <div className="min-w-0 flex-1 break-words">
+                    <span className="font-semibold text-gray-700">
+                      Compensation:
+                    </span>{" "}
+                    <CompLabel i={internship} />
+                  </div>
+                </div>
                 {internship.sector && (
-                  <p className="text-xs text-gray-600 flex items-center gap-1.5">
+                  <div className="flex items-start gap-1.5">
                     <FontAwesomeIcon
                       icon={faIndustry}
-                      className="text-gray-300 w-3.5 text-center"
+                      className="text-gray-400 w-3.5 mt-0.5 text-center shrink-0"
                     />
-                    <span className="font-semibold text-gray-700">Sector:</span>{" "}
-                    <span className="text-indigo-600">
-                      {SECTOR_LABELS[internship.sector] || internship.sector}
-                    </span>
-                  </p>
+                    <div className="min-w-0 flex-1 break-words">
+                      <span className="font-semibold text-gray-700">Sector:</span>{" "}
+                      <span className="text-indigo-600 font-medium">
+                        {SECTOR_LABELS[internship.sector] || internship.sector}
+                      </span>
+                    </div>
+                  </div>
                 )}
               </div>
 
               {/* Card footer */}
-              <div className="mt-auto flex items-center justify-between pt-3 border-t border-gray-100">
+              <div className="mt-auto flex items-center justify-between gap-2 pt-3 border-t border-gray-100 flex-wrap">
                 <StatusPill
                   adminStatus={internship.adminStatus}
                   adminReviewed={internship.adminReviewed}
@@ -2022,7 +2233,7 @@ const YourJobPosts = () => {
                 <button
                   onClick={() => openViewModal(internship)}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white text-xs font-semibold
-                       rounded-lg hover:bg-indigo-700 active:scale-95 transition-all duration-150"
+                       rounded-lg hover:bg-indigo-700 active:scale-95 transition-all duration-150 shrink-0"
                 >
                   View Details
                   <FontAwesomeIcon
@@ -2093,6 +2304,10 @@ const YourJobPosts = () => {
                   );
                   setModalMode("edit");
                 }}
+                onDelete={(id) => {
+                  closeModal();
+                  handleDeleteJob(id);
+                }}
                 onClose={closeModal}
               />
             ) : (
@@ -2102,55 +2317,124 @@ const YourJobPosts = () => {
                 onSave={handleUpdateJob}
                 onBack={() => setModalMode("view")}
                 onClose={closeModal}
+                planType={planType}
+                showNotification={showNotification}
               />
             ))}
         </div>
       </Modal>
 
       {/* ─── Delete Confirmation Modal ─── */}
-      {confirmDeleteId && (
-        <div
-          className="fixed inset-0 z-[2000] flex items-center justify-center"
-          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
-        >
+      {confirmDeleteId &&
+        createPortal(
           <div
-            className="bg-white rounded-2xl shadow-2xl px-8 py-8 flex flex-col items-center"
-            style={{
-              minWidth: 320,
-              maxWidth: 380,
-              fontFamily: "'Poppins', sans-serif",
-            }}
+            className="fixed inset-0 z-[99998] flex items-center justify-center p-4"
+            style={{ backgroundColor: "rgba(0,0,0,0.45)", backdropFilter: "blur(3px)" }}
           >
-            {/* Icon */}
-            <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-50 mb-4">
-              <FontAwesomeIcon
-                icon={faTrash}
-                className="text-red-500 w-7 h-7"
-              />
+            <div
+              className="bg-white rounded-2xl shadow-2xl px-8 py-8 flex flex-col items-center transform transition-all"
+              style={{
+                minWidth: 320,
+                maxWidth: 380,
+                fontFamily: "'Poppins', sans-serif",
+              }}
+            >
+              {/* Icon */}
+              <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-50 mb-4">
+                <FontAwesomeIcon
+                  icon={faTrash}
+                  className="text-red-500 w-7 h-7"
+                />
+              </div>
+              <h2 className="text-lg font-bold text-gray-800 mb-1">
+                Move to Bin?
+              </h2>
+              <p className="text-sm text-gray-500 mb-6 text-center">
+                Are you sure you want to move this job post to the Bin?
+              </p>
+              <div className="flex gap-3 w-full">
+                <button
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition-colors text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmDelete}
+                  className="flex-1 py-2.5 rounded-xl bg-red-500 text-white font-semibold hover:bg-red-600 transition-colors text-sm shadow-md"
+                >
+                  OK, Move
+                </button>
+              </div>
             </div>
-            <h2 className="text-lg font-bold text-gray-800 mb-1">
-              Move to Bin?
-            </h2>
-            <p className="text-sm text-gray-500 mb-6 text-center">
-              Are you sure you want to move this job post to the Bin?
-            </p>
-            <div className="flex gap-3 w-full">
-              <button
-                onClick={() => setConfirmDeleteId(null)}
-                className="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition-colors text-sm"
+          </div>,
+          document.body
+        )}
+      {/* ─── Notification / Alert Modal ─── */}
+      {notificationModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[99999] flex items-center justify-center p-4 animate-fadeIn"
+            style={{ backgroundColor: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }}
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setNotificationModal(null)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl p-6 sm:p-7 w-full max-w-sm flex flex-col items-center text-center border border-gray-100 transform transition-all"
+              style={{ fontFamily: "'Poppins', sans-serif" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Icon */}
+              <div
+                className={`w-14 h-14 rounded-full flex items-center justify-center mb-4 shadow-sm ${
+                  notificationModal.type === "success"
+                    ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                    : notificationModal.type === "info"
+                    ? "bg-sky-50 text-sky-600 border border-sky-100"
+                    : "bg-rose-50 text-rose-500 border border-rose-100"
+                }`}
               >
-                Cancel
-              </button>
+                <FontAwesomeIcon
+                  icon={
+                    notificationModal.type === "success"
+                      ? faCircleCheck
+                      : notificationModal.type === "info"
+                      ? faCircleInfo
+                      : faCircleXmark
+                  }
+                  className="text-2xl"
+                />
+              </div>
+
+              {/* Title */}
+              <h3 className="text-lg font-bold text-gray-800 mb-1.5">
+                {notificationModal.title || (notificationModal.type === "success" ? "Success" : "Validation Notice")}
+              </h3>
+
+              {/* Message */}
+              <p className="text-sm text-gray-600 mb-6 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                {notificationModal.message}
+              </p>
+
+              {/* OK Button */}
               <button
-                onClick={confirmDelete}
-                className="flex-1 py-2.5 rounded-xl bg-red-500 text-white font-semibold hover:bg-red-600 transition-colors text-sm shadow-md"
+                type="button"
+                onClick={() => setNotificationModal(null)}
+                className={`w-full py-2.5 px-5 rounded-xl text-white text-sm font-semibold shadow-md transition-all active:scale-[0.98] cursor-pointer ${
+                  notificationModal.type === "success"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : notificationModal.type === "info"
+                    ? "bg-sky-600 hover:bg-sky-700"
+                    : "bg-teal-600 hover:bg-teal-700"
+                }`}
               >
-                OK, Move
+                OK
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

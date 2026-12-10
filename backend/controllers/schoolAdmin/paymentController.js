@@ -17,6 +17,11 @@ const normalizeSchoolAdminPlanForStorage = (plan) =>
 const normalizeSchoolAdminPlanForClient = (plan) =>
   plan === "Premium Plan" ? "Premium Plus Plan" : plan || "Free Plan";
 
+const SCHOOL_ADMIN_PLAN_PRICES = {
+  "Standard Plan": 899,
+  "Premium Plan": 1999,
+};
+
 const getCreditsForPlan = (plan) => {
   const normalizedPlan = normalizeSchoolAdminPlanForStorage(plan);
 
@@ -39,11 +44,11 @@ const createRazorpayOrder = asyncHandler(async (req, res) => {
   }
 
   const planForStorage = normalizeSchoolAdminPlanForStorage(plan);
-  
-  let amount = 0;
-  if (planForStorage === "Standard Plan") amount = 849;
-  else if (planForStorage === "Premium Plan") amount = 2100;
-  else return res.status(400).json({ message: "Invalid plan selected" });
+  const amount = SCHOOL_ADMIN_PLAN_PRICES[planForStorage] || 0;
+
+  if (!amount) {
+    return res.status(400).json({ message: "Invalid plan selected" });
+  }
 
   try {
     const options = {
@@ -79,21 +84,13 @@ const verifyRazorpayPayment = asyncHandler(async (req, res) => {
 
   const planForStorage = normalizeSchoolAdminPlanForStorage(plan);
   const creditsToAdd = getCreditsForPlan(planForStorage);
-  
-  let planInternal;
-  let amount = 0;
-  switch (planForStorage) {
-    case "Standard Plan":
-      planInternal = "Standard Plan";
-      amount = 849;
-      break;
-    case "Premium Plan":
-      planInternal = "Premium Plan";
-      amount = 2100;
-      break;
-    default:
-      return res.status(400).json({ message: "Invalid plan selected" });
+  const amount = SCHOOL_ADMIN_PLAN_PRICES[planForStorage] || 0;
+
+  if (!amount) {
+    return res.status(400).json({ message: "Invalid plan selected" });
   }
+
+  const planInternal = planForStorage;
 
   // ✅ Add credits, don't overwrite
   admin.creditsAvailable += creditsToAdd;
@@ -160,6 +157,7 @@ const verifyRazorpayPayment = asyncHandler(async (req, res) => {
   }
 
   res.status(200).json({
+    success: true,
     message: `✅ ${normalizeSchoolAdminPlanForClient(planForStorage)} activated`,
     creditsAdded: creditsToAdd,
     totalCredits: admin.creditsAvailable,

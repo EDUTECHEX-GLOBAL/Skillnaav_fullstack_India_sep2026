@@ -36,7 +36,7 @@ const PartnerDashboard = () => {
         {/* Desktop toggle button — sits at the boundary of the sidebar */}
         <button
           onClick={() => setIsDesktopSidebarOpen(!isDesktopSidebarOpen)}
-          className="hidden md:flex items-center justify-center absolute top-[26px] z-50
+          className="hidden lg:flex items-center justify-center absolute top-[26px] z-50
             w-6 h-6 rounded-full bg-white border border-gray-200 shadow-md
             hover:bg-teal-50 hover:border-teal-400 transition-all duration-300 ease-in-out cursor-pointer"
           style={{ left: isDesktopSidebarOpen ? "244px" : "44px" }}

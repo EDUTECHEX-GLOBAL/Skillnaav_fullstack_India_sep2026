@@ -10,7 +10,7 @@
 //      which fails for BSON Binary from mongodb driver v4+
 
 const Ticket      = require("../models/Ticket");
-const { Message, decryptMessages, decryptText } = require("../models/Message");
+const { Message, decryptMessages, decryptMessage, decryptText } = require("../models/Message");
 const mongoose    = require("mongoose");
 const { upload }  = require("../middlewares/uploadMiddleware");
 
@@ -215,7 +215,10 @@ exports.getMessages = async (req, res) => {
     const ticket = await Ticket.findOne({ _id: req.params.ticketId, ...BASE }).lean();
     if (!ticket) return res.status(404).json({ message: "Ticket not found" });
 
-    const raw = await Message.find({ ticketId: req.params.ticketId }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId: req.params.ticketId })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
     const messages = decryptMessages(raw).map(msg => ({
       ...msg,
       attachments: (msg.attachments || []).map(({ data: _omit, ...meta }) => ({
@@ -265,11 +268,15 @@ exports.sendAdminMessage = async (req, res) => {
       senderRole: "admin",
       text:       text?.trim() || "",
       attachments,
-      replyTo:    replyTo || null,
+      replyTo:    replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : null,
       read:       false,
     });
 
-    const safeMsg = safe(doc);
+    if (doc.replyTo) {
+      await doc.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
+
+    const safeMsg = safe(decryptMessage(doc.toObject()));
     const school  = ticket.school || ticket.schoolName;
 
     let updatedStatus = ticket.status;

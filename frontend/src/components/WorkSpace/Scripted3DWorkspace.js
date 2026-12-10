@@ -3,7 +3,7 @@ import axios from "../../api/axiosInstance";
 import { toast } from "react-toastify";
 import ThreeDViewport from "./ThreeDViewport";
 import { evaluateJscadScript, exportGeometryToStlBlob } from "./threeDGeometryEngine";
-import { getStudentToken, syncStudentActivity } from "./activitySync";
+import { getLatestSnapshotNote, getStudentToken, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 
 const DEFAULT_SCRIPT = `// Scripted 3D CAD (mm dimensions)
 // Helpers: box(w,h,d), cylinder(r,h), cone(rTop,rBot,h), sphere(r), torus(r,tube)
@@ -26,7 +26,7 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
   const [metrics, setMetrics] = useState(null);
   const [evalError, setEvalError] = useState("");
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
-  const [versionNote, setVersionNote] = useState("");
+  const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
@@ -129,7 +129,6 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
         headers: { Authorization: `Bearer ${token}` },
       } : {});
       setSubmissionState(res.data.submission);
-      setVersionNote("");
       toast.success("Scripted CAD snapshot saved!");
       onUpdated && onUpdated(res.data.submission);
     } catch (err) {
@@ -139,7 +138,13 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
     }
   };
 
+  const pastDue = isAssignmentPastDue(assignment);
+
   const handleSubmit = async () => {
+    if (pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     if (isSandboxMode) {
       try {
         localStorage.setItem("skillnaav_jscad_submitted", String(scriptCode || ""));
@@ -225,11 +230,18 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
           </button>
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || pastDue}
             onClick={handleSubmit}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            title={pastDue ? "Submission deadline has passed" : ""}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? "Submitting..." : isSandboxMode ? "Submit (Assigned Only)" : "Submit Work"}
+            {submitting
+              ? "Submitting..."
+              : pastDue
+                ? "Deadline Passed"
+                : isSandboxMode
+                  ? "Submit (Assigned Only)"
+                  : "Submit Work"}
           </button>
         </div>
       </div>
@@ -251,7 +263,7 @@ const Scripted3DWorkspace = ({ assignment, initialSubmission, onBack, onUpdated 
             onChange={(e) => setScriptCode(e.target.value)}
             spellCheck={false}
             rows={18}
-            className="w-full flex-1 resize-y bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
+            className="textarea-reset w-full flex-1 min-h-[380px] resize-y border-0 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
           />
           {evalError && (
             <div className="border-t border-red-800 bg-red-950/60 p-3 font-mono text-xs text-red-300">

@@ -5,6 +5,7 @@ import logo from "../../../../assets/Edutech-logo.png";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
 import { useNavigate } from "react-router-dom";
 import axios from "../../../../api/axiosInstance";
+import { io as ioClient } from "socket.io-client";
 import { useFeedback } from "../../../../context/FeedbackContext";
 import { userFlowQuestions } from "../../../../components/FeedbackModal/questionSets";
 import { redirectToLoginAfterLogout } from "../../../../utils/domain";
@@ -77,7 +78,7 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
       try {
         const { data } = await axios.get(`/api/notifications/${userId}`);
         if (data?.success) {
-          const unread = data.notifications.filter((n) => !n.isRead).length;
+          const unread = (data.notifications || []).filter((n) => !n.isRead && !n.read).length;
           setUnreadCount(unread);
         }
       } catch (err) {
@@ -86,6 +87,33 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
     };
 
     fetchNotifications();
+    const interval = setInterval(fetchNotifications, 10000);
+
+    const handleRefresh = (e) => {
+      if (e?.detail && typeof e.detail.unreadCount === "number") {
+        setUnreadCount(e.detail.unreadCount);
+      } else {
+        fetchNotifications();
+      }
+    };
+
+    window.addEventListener("refreshNotifications", handleRefresh);
+
+    const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || "http://localhost:5000";
+    const socket = ioClient(SOCKET_URL, { withCredentials: true });
+    const handleDoubtMsg = (payload) => {
+      if (!payload?.studentId || String(payload.studentId) === String(userId)) {
+        fetchNotifications();
+      }
+    };
+    socket.on("internshipQueryMessage", handleDoubtMsg);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("refreshNotifications", handleRefresh);
+      socket.off("internshipQueryMessage", handleDoubtMsg);
+      socket.disconnect();
+    };
   }, [userId]);
 
   const handleUserClick = (e) => {
@@ -103,6 +131,8 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
     setIsDropdownOpen(false);
     if (onCloseSidebar) onCloseSidebar();
     handleSelectTab("notifications");
+    const basePath = window.location.pathname.startsWith("/b2b-main-page") ? "/b2b-main-page" : "/user-main-page";
+    navigate(`${basePath}/notifications`);
   };
 
   const performLogout = () => {
@@ -110,6 +140,7 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
       localStorage.removeItem("userToken");
       localStorage.removeItem("studentInfo");
       localStorage.removeItem("userInfo");
+      localStorage.removeItem("user");
       localStorage.removeItem("sessionId");
       localStorage.removeItem("schoolAdminId");
       sessionStorage.clear();
@@ -204,31 +235,31 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
   return (
     <>
     <header className="bg-white font-poppins text-gray-800 h-[72px] px-3 sm:px-6 border-b border-gray-300 sticky top-0 z-50 flex justify-between items-center gap-2 w-full box-border flex-shrink-0">
-      <div className="flex items-center gap-2 sm:gap-3 pl-0 sm:pl-2 min-w-0 flex-shrink">
+      <div className="flex items-center gap-2 sm:gap-3 pl-0 sm:pl-2 min-w-0 flex-1">
           <button
             onClick={handleHamburgerClick}
-            className="md:hidden w-10 h-10 rounded-full border border-gray-200 bg-white text-teal-600 hover:bg-teal-50 transition flex items-center justify-center shadow-sm shrink-0"
+            className="md:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-gray-200 bg-white text-teal-600 hover:bg-teal-50 transition flex items-center justify-center shadow-sm shrink-0"
             aria-label="Toggle navigation menu"
           >
-            <FontAwesomeIcon icon={faBars} className="text-lg" />
+            <FontAwesomeIcon icon={faBars} className="text-base sm:text-lg" />
           </button>
           <img
             src={logo}
             alt="Edutechex Logo"
-            className="h-[42px] sm:h-[46px] w-auto max-w-[160px] sm:max-w-[190px] object-contain ml-0.5 sm:ml-2"
+            className="h-[34px] sm:h-[42px] md:h-[46px] w-auto max-w-[125px] sm:max-w-[170px] object-contain ml-0.5 sm:ml-2 shrink-0"
           />
         </div>
 
-        <div className="relative flex items-center gap-2 sm:gap-4 shrink-0">
+        <div className="relative flex items-center gap-1.5 sm:gap-3 md:gap-4 shrink-0">
 
           {/* 1st — Bell */}
           <div className="relative">
             <button
               onClick={handleNotificationClick}
-              className="relative focus:outline-none w-10 h-10 flex items-center justify-center rounded-full bg-gray-100 hover:bg-gray-200 transition shrink-0"
+              className="relative focus:outline-none w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full bg-gray-100 hover:bg-gray-200 transition shrink-0"
               aria-label="Open notifications"
             >
-              <FontAwesomeIcon icon={faBell} className="text-gray-700 text-lg" />
+              <FontAwesomeIcon icon={faBell} className="text-gray-700 text-base sm:text-lg" />
               {unreadCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white">
                   {unreadCount > 99 ? "99+" : unreadCount}
@@ -238,25 +269,25 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
           </div>
 
           {/* 2nd — Name + Plan */}
-          <div className="hidden sm:flex flex-col items-start">
-            <span className="text-gray-800 text-sm font-semibold">{userInfo.name}</span>
-            <span className={`text-xs font-semibold rounded-full px-2 py-0.5 mt-1 flex items-center gap-1 ${planStyles[planType] || planStyles["Free"]}`}>
+          <div className="hidden sm:flex flex-col items-start min-w-0">
+            <span className="text-gray-800 text-sm font-semibold max-w-[120px] md:max-w-[160px] truncate">{userInfo.name}</span>
+            <span className={`text-xs font-semibold rounded-full px-2 py-0.5 mt-1 flex items-center gap-1 whitespace-nowrap ${planStyles[planType] || planStyles["Free"]}`}>
               <FontAwesomeIcon icon={faCrown} className="text-[10px]" />
               {planType}
             </span>
           </div>
 
           {/* 3rd — Profile Image */}
-          <div className="relative" onClick={handleUserClick}>
+          <div className="relative shrink-0" onClick={handleUserClick}>
             {userInfo.profileImage ? (
               <img
                 src={getProfileImageUrl(userInfo.profileImage)}
                 alt="Profile"
-                className="w-10 h-10 rounded-full object-cover cursor-pointer shadow-sm border border-gray-200 hover:scale-105"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover cursor-pointer shadow-sm border border-gray-200 hover:scale-105"
               />
             ) : (
-              <button className="w-10 h-10 rounded-full bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center cursor-pointer">
-                <FontAwesomeIcon icon={faUser} className="text-gray-700 text-lg" />
+              <button className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center cursor-pointer">
+                <FontAwesomeIcon icon={faUser} className="text-gray-700 text-base sm:text-lg" />
               </button>
             )}
           </div>

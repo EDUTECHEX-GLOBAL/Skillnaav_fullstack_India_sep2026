@@ -13,10 +13,24 @@ import {
   Code2,
   CheckCircle2,
   Sparkles,
+  ExternalLink,
+  Globe,
+  FileText,
 } from "lucide-react";
+import axios from "../../api/axiosInstance";
 import ThreeDViewport from "./ThreeDViewport";
 import { evaluateFeatureTree, evaluateJscadScript } from "./threeDGeometryEngine";
-import { formatDurationSeconds } from "./activitySync";
+import { formatDurationSeconds, getLatestSnapshotNote } from "./activitySync";
+import { getToolMeta } from "./toolCatalog";
+
+const CAD_TOOL_TYPES = new Set([
+  "builtin-cad",
+  "jscad-studio",
+  "freecad-wasm",
+  "openscad-wasm",
+  "solvespace-web",
+  "freecad-container",
+]);
 
 const WhiteboardPreviewCanvas = ({ elements = [] }) => {
   const ref = useRef(null);
@@ -92,12 +106,74 @@ const StudentWorkInspector = ({
   };
 
   const toolType = assignment?.toolType || assignment?.workspaceMode || "builtin-cad";
+  const toolMeta = getToolMeta(toolType);
+  const isCadTool = CAD_TOOL_TYPES.has(toolType);
+  const isIframeExternalTool =
+    !isCadTool &&
+    (toolMeta?.mode === "iframe" ||
+      toolType === "custom-oss-tool" ||
+      assignment?.workspaceMode === "iframe");
+  const externalToolUrl = assignment?.externalToolUrl || toolMeta?.embedUrl || "";
   const sceneJson = activeVersion?.sceneJson || submission?.sceneJson || null;
   const liveData = submission?.liveData || null;
+  const latestSnapshotNote =
+    (typeof activeVersion?.note === "string" && activeVersion.note.trim()) ||
+    getLatestSnapshotNote(submission);
+  const partnerStudentNote =
+    submission?.studentNotes || liveData?.studentNotes || activeVersion?.notes || "";
+  const latestVersionNumber =
+    activeVersion?.versionNumber ||
+    (Array.isArray(submission?.versions) && submission.versions.length > 0
+      ? submission.versions[submission.versions.length - 1]?.versionNumber || submission.versions.length
+      : null);
 
-  // Live 3D reconstruction from synced feature tree or JSCAD script when STL wasn't exported yet
+  const [externalEmbedCheck, setExternalEmbedCheck] = useState({
+    status: "idle", // "idle" | "checking" | "embeddable" | "blocked"
+    hostname: "",
+    reason: "",
+  });
+
+  useEffect(() => {
+    if (!isIframeExternalTool || !externalToolUrl) {
+      setExternalEmbedCheck({ status: "idle", hostname: "", reason: "" });
+      return undefined;
+    }
+    let cancelled = false;
+    let parsedHost = "";
+    try {
+      parsedHost = new URL(externalToolUrl).hostname;
+    } catch {
+      parsedHost = "";
+    }
+    setExternalEmbedCheck({ status: "checking", hostname: parsedHost, reason: "" });
+    axios
+      .get("/api/daily-work/check-embed", { params: { url: externalToolUrl } })
+      .then((res) => {
+        if (cancelled) return;
+        const d = res.data || {};
+        setExternalEmbedCheck({
+          status: d.embeddable === false ? "blocked" : "embeddable",
+          hostname: d.hostname || parsedHost,
+          reason: d.reason || "",
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setExternalEmbedCheck({
+            status: "embeddable",
+            hostname: parsedHost,
+            reason: "",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isIframeExternalTool, externalToolUrl]);
+
+  // Live 3D reconstruction ONLY for CAD tool types (never show default 3D CAD mesh for custom external tools)
   const liveGeometryObj = useMemo(() => {
-    if (inspectUrl) return null;
+    if (inspectUrl || !isCadTool) return null;
     if (toolType === "jscad-studio" && inspectCode) {
       try {
         return evaluateJscadScript(inspectCode);
@@ -113,7 +189,7 @@ const StudentWorkInspector = ({
       }
     }
     return null;
-  }, [inspectUrl, toolType, inspectCode, sceneJson]);
+  }, [inspectUrl, isCadTool, toolType, inspectCode, sceneJson]);
 
   useEffect(() => {
     return () => {
@@ -136,9 +212,9 @@ const StudentWorkInspector = ({
 
   const renderUnifiedTopBar = () => (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs min-h-[72px]">
-      <div className="flex flex-col lg:flex-row items-stretch divide-y lg:divide-y-0 lg:divide-x divide-slate-100 h-full w-full">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:flex xl:flex-row items-stretch gap-px bg-slate-100 h-full w-full">
         {/* Cell 1: Live Status */}
-        <div className="p-3.5 flex flex-col justify-between shrink-0 min-w-[130px]">
+        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[125px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">
             Live Status
           </span>
@@ -167,7 +243,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 2: Active Lab Time */}
-        <div className="p-3.5 flex flex-col justify-between shrink-0 min-w-[130px]">
+        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[125px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Clock className="h-3 w-3 text-slate-400" />
             Active Lab Time
@@ -178,7 +254,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 3: Runs & Saves */}
-        <div className="p-3.5 flex flex-col justify-between shrink-0 min-w-[135px]">
+        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[130px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Play className="h-3 w-3 text-slate-400" />
             Runs &amp; Saves
@@ -192,7 +268,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 4: Current Action */}
-        <div className="p-3.5 flex flex-col justify-between flex-1 min-w-[160px]">
+        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 flex-1 min-w-0 xl:min-w-[145px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Activity className="h-3 w-3 text-slate-400" />
             Current Action
@@ -211,9 +287,9 @@ const StudentWorkInspector = ({
           </div>
         </div>
 
-        {/* Cell 5: Rubric Evaluation (In the exact SAME straight row!) */}
+        {/* Cell 5: Rubric Evaluation (In the exact SAME straight row on xl+, full-width bar on tablet/mobile) */}
         {rubricHeaderCell && (
-          <div className="p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-[260px] lg:min-w-[280px] bg-slate-50/40 hover:bg-slate-50/80 transition">
+          <div className="col-span-2 sm:col-span-2 xl:col-span-1 p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-0 xl:min-w-[250px] bg-slate-50/90 hover:bg-slate-100/70 transition">
             {rubricHeaderCell}
           </div>
         )}
@@ -549,7 +625,138 @@ const StudentWorkInspector = ({
         </div>
       )}
 
-      {(inspectUrl || liveGeometryObj?.geometry) && (
+      {isIframeExternalTool && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-indigo-200/80 bg-white shadow-xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 via-white to-slate-50 px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                  <Globe className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    {assignment?.title || toolMeta?.name || "Custom External Workspace"}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {toolMeta?.name || "Custom Open-Source Tool"}
+                    {externalToolUrl ? ` · ${externalToolUrl}` : ""}
+                  </div>
+                </div>
+              </div>
+
+              {externalToolUrl && (
+                <a
+                  href={externalToolUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition shrink-0"
+                >
+                  <span>Open Tool in New Tab</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-12">
+              {/* Left: Student Notes & Activity Details */}
+              <div className="lg:col-span-5 space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                    Student Notes &amp; Progress
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 whitespace-pre-wrap min-h-[96px]">
+                    {partnerStudentNote || "Student has not added submission notes yet."}
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      <span>Snapshot Note</span>
+                      {latestVersionNumber && (
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          v{latestVersionNumber}
+                        </span>
+                      )}
+                    </div>
+                    <div className="whitespace-pre-wrap">
+                      {latestSnapshotNote || "No snapshot note added yet."}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span>
+                      Summary:{" "}
+                      <strong className="text-slate-700">
+                        {submission.workSummary && !submission.workSummary.includes("Vol ")
+                          ? submission.workSummary
+                          : submission.lastAction || `Active in ${toolMeta?.shortLabel || "Custom Tool"}`}
+                      </strong>
+                    </span>
+                    {submission.lastHeartbeatAt && (
+                      <span>
+                        Updated {new Date(submission.lastHeartbeatAt).toLocaleTimeString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {assignment?.instructions && (
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-slate-700">
+                    <span className="font-semibold text-blue-900">Task Instructions: </span>
+                    {assignment.instructions}
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Live External Tool Embed or Compatible Launcher */}
+              <div className="lg:col-span-7">
+                {!externalToolUrl ? (
+                  <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                    No external tool URL was configured for this assignment.
+                  </div>
+                ) : externalEmbedCheck.status === "checking" ? (
+                  <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
+                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+                    <p className="mt-2 text-xs font-medium text-slate-600">
+                      Checking live embed compatibility...
+                    </p>
+                  </div>
+                ) : externalEmbedCheck.status === "blocked" ? (
+                  <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-indigo-100 bg-gradient-to-br from-slate-50 to-indigo-50/60 p-6 text-center">
+                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                      External Frame Restriction
+                    </span>
+                    <h4 className="mt-2 text-sm font-bold text-slate-900">
+                      {externalEmbedCheck.hostname || "External site"} restricts inline preview
+                    </h4>
+                    <p className="mt-1 max-w-md text-xs text-slate-600">
+                      {externalEmbedCheck.reason ||
+                        "This external tool blocks iframe embedding. Open it directly in a browser tab to inspect or test."}
+                    </p>
+                    <a
+                      href={externalToolUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+                    >
+                      <span>Open {toolMeta?.shortLabel || "Custom Tool"} in New Tab</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                ) : (
+                  <iframe
+                    title={toolMeta?.name || "Custom Tool Monitor Preview"}
+                    src={externalToolUrl}
+                    className="h-72 w-full rounded-xl border border-slate-200 bg-white"
+                    allow="clipboard-read; clipboard-write; fullscreen"
+                    allowFullScreen
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isCadTool && (inspectUrl || liveGeometryObj?.geometry) && (
         <ThreeDViewport
           fileUrl={inspectUrl || undefined}
           fileName={inspectName}
@@ -557,6 +764,41 @@ const StudentWorkInspector = ({
           metrics={!inspectUrl ? liveGeometryObj?.metrics : submission.geometryMetrics}
           className="h-[340px]"
         />
+      )}
+
+      {!isIframeExternalTool && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                Snapshot Note
+              </span>
+              {latestVersionNumber && (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 border border-indigo-100">
+                  v{latestVersionNumber} · {submission?.versions?.length || 1} saved
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+              {latestSnapshotNote || (
+                <span className="italic text-slate-400">No snapshot note added yet.</span>
+              )}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <FileText className="h-3.5 w-3.5 text-emerald-600" />
+              Notes for Partner / Instructor
+            </div>
+            <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+              {partnerStudentNote || (
+                <span className="italic text-slate-400">No partner/instructor note added yet.</span>
+              )}
+            </p>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -585,14 +827,13 @@ const StudentWorkInspector = ({
       {/* Row 1: Unified 5-Cell Bar in the EXACT SAME STRAIGHT ROW! */}
       {renderUnifiedTopBar()}
 
-      {/* Row 2: Code Editor (Full width when closed, split when open) */}
+      {/* Row 2: Code Editor (Full width when closed or on <=1279px tablet, side-by-side on xl+) */}
       {isRubricOpen ? (
-        /* Expanded / Dropped Down State: Split Layout (8 cols code on left, 4 cols rubric on right) */
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
-          <div className="lg:col-span-8 xl:col-span-8 2xl:col-span-8 space-y-4 min-w-0">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+          <div className="xl:col-span-8 2xl:col-span-8 space-y-4 min-w-0">
             {renderWorkspaceBody()}
           </div>
-          <div className="lg:col-span-4 xl:col-span-4 2xl:col-span-4 space-y-4 min-w-0">
+          <div className="xl:col-span-4 2xl:col-span-4 space-y-4 min-w-0">
             {rubricPanel}
           </div>
         </div>

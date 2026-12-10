@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useFeedback } from "../../context/FeedbackContext";
 import "../../index.css"; // ensure Poppins is globally loaded
 import axios from "../../api/axiosInstance";
+import CompactSelect from "../CompactSelect";
 
 export default function FeedbackModal() {
   const {
@@ -321,10 +322,29 @@ export default function FeedbackModal() {
                 )}
 
                 {q.type === "select" && (
-                  <select name={q.id} value={value} onChange={(e) => handleChange(q.id, e.target.value)} className="w-full border p-2 rounded-lg mt-2">
-                    <option value="">Select...</option>
-                    {q.options?.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
+                  <div className="mt-2">
+                    <CompactSelect
+                      value={value ?? ""}
+                      onChange={(val) => handleChange(q.id, val)}
+                      ariaLabel={q.label}
+                      accent="#2563eb"
+                      options={[
+                        { value: "", label: "Select..." },
+                        ...(q.options || []).map((opt) => ({
+                          value: opt,
+                          label: opt,
+                        })),
+                      ]}
+                      buttonStyle={{
+                        padding: "8px 12px",
+                        border: "1px solid #d1d5db",
+                        borderRadius: 8,
+                        background: "#fff",
+                        color: value ? "#111827" : "#6b7280",
+                        fontSize: "0.875rem",
+                      }}
+                    />
+                  </div>
                 )}
 
                 {q.type === "text" && (

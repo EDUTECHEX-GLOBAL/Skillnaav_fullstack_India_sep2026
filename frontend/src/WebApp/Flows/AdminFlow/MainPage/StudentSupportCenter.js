@@ -48,6 +48,8 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import io from "socket.io-client";
+import CompactSelect from "../../../../components/CompactSelect";
+import { formatSupportMessageText, resolveReplyTarget } from "../../../../utils/formatSupportMessageText";
 
 // ─── API URLs ─────────────────────────────────────────────────────────────────
 const STUDENT_API_URL = "http://localhost:5000/api/support/admin";
@@ -167,7 +169,6 @@ const CATS = [
   { value: "all", label: "All" },
   { value: "Technical Issue", label: "Technical" },
   { value: "Billing & Payments", label: "Billing" },
-  { value: "Internship Access", label: "Internship" },
   { value: "Account Issue", label: "Account" },
   { value: "Student Management", label: "Management" },
   { value: "General Inquiry", label: "General" },
@@ -184,6 +185,7 @@ const STATUSES = [
   { value: "open", label: "Open" },
   { value: "in-progress", label: "In Progress" },
   { value: "resolved", label: "Resolved" },
+  { value: "closed", label: "Closed" },
 ];
 
 // ─── STATUS DROPDOWN ──────────────────────────────────────────────────────────
@@ -1844,10 +1846,11 @@ const StagedAttachments = ({ attachments, onRemove }) => {
   );
 };
 
-const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
+const ChatBubble = ({ msg, selectedTicket, allMessages = [], onReply, onDelete, token }) => {
   const isAdmin = msg.senderRole === "admin";
   const isSchool = msg.senderRole === "school-admin";
   const isPartner = msg.senderRole === "partner";
+  const replyTarget = resolveReplyTarget(msg.replyTo, allMessages);
 
   const bubble = isAdmin
     ? {
@@ -1928,16 +1931,46 @@ const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
         style={{ alignSelf: isAdmin ? "flex-end" : "flex-start" }}
       >
         <div style={{ ...bubble, padding: "7px 11px", color: "#fff" }}>
+          {replyTarget && (
+            <div
+              style={{
+                marginBottom: 6,
+                padding: "4px 8px",
+                borderLeft: "2.5px solid rgba(255,255,255,0.75)",
+                background: "rgba(0,0,0,0.16)",
+                borderRadius: 6,
+                fontSize: "0.7rem",
+                lineHeight: 1.35,
+              }}
+            >
+              <div style={{ fontWeight: 700, opacity: 0.9, marginBottom: 1 }}>
+                ↩ {replyTarget.senderName || (replyTarget.senderRole === "admin" ? "Support Admin" : "Student")}
+              </div>
+              <div
+                style={{
+                  opacity: 0.85,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                }}
+              >
+                {replyTarget.text || (replyTarget.attachments?.length ? "Attachment" : "Message")}
+              </div>
+            </div>
+          )}
           {!!msg.text && (
             <p
               style={{
                 fontSize: "0.8rem",
                 lineHeight: 1.45,
                 wordBreak: "break-word",
+                whiteSpace: "pre-wrap",
                 margin: 0,
               }}
             >
-              {msg.text}
+              {formatSupportMessageText(msg.text)}
             </p>
           )}
           {msg.attachments?.length > 0 && (
@@ -1972,20 +2005,24 @@ const ChatBubble = ({ msg, selectedTicket, onReply, onDelete, token }) => {
             )}
           </div>
         </div>
-        {isAdmin && !msg.isSending && (
+        {!msg.isSending && (
           <div className="absolute -bottom-6 right-0 hidden group-hover:flex items-center gap-0.5 bg-white rounded-lg shadow-lg border border-gray-100 p-0.5 z-10">
             <button
               onClick={() => onReply(msg)}
+              title="Reply to message"
               className="p-1 text-gray-500 hover:text-indigo-600 rounded"
             >
               <Reply className="w-3 h-3" />
             </button>
-            <button
-              onClick={() => onDelete(msg._id)}
-              className="p-1 text-gray-500 hover:text-red-600 rounded"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => onDelete(msg._id)}
+                title="Delete message"
+                className="p-1 text-gray-500 hover:text-red-600 rounded"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -2290,6 +2327,7 @@ const makeSender = (p, API_URL) => async () => {
   const tempId = `tmp-${Date.now()}`;
   const text = p.messageInput;
   const snapFiles = [...p.staged];
+  const snapReply = p.replyingTo || null;
   const currentTicket = p.selRef.current || p.selectedTicket;
 
   p.setMessages((prev) => ({
@@ -2304,6 +2342,7 @@ const makeSender = (p, API_URL) => async () => {
         createdAt: new Date().toISOString(),
         read: true,
         isSending: true,
+        replyTo: snapReply,
         attachments: snapFiles.map((f) => ({
           _id: f.id,
           filename: f.name,
@@ -2321,7 +2360,7 @@ const makeSender = (p, API_URL) => async () => {
     const token = p.getToken();
     const form = new FormData();
     form.append("text", text);
-    if (p.replyingTo) form.append("replyTo", p.replyingTo._id || "");
+    if (snapReply?._id) form.append("replyTo", snapReply._id);
     snapFiles.forEach((f) => {
       if (f.file) form.append("files", f.file);
     });
@@ -3068,6 +3107,7 @@ const StudentTicketsPanel = () => {
     (t) => t.status === "in-progress",
   ).length;
   const resolvedCount = p.tickets.filter((t) => t.status === "resolved").length;
+  const closedCount = p.tickets.filter((t) => t.status === "closed").length;
   const escalatedCount = p.tickets.filter(
     (t) =>
       t.escalatedToPartner && t.status !== "resolved" && t.status !== "closed",
@@ -3089,6 +3129,7 @@ const StudentTicketsPanel = () => {
     { id: "in-progress", label: "In Progress", count: inProgressCount },
     { id: "escalated", label: "Escalated", count: escalatedCount },
     { id: "resolved", label: "Resolved", count: resolvedCount },
+    { id: "closed", label: "Closed", count: closedCount },
   ];
 
   const filtered = p.tickets.filter((t) => {
@@ -3106,6 +3147,7 @@ const StudentTicketsPanel = () => {
     if (p.activeTab === "escalated") return !!t.escalatedToPartner;
     if (p.activeTab === "resolved")
       return t.status === "resolved" && !t.escalatedToPartner;
+    if (p.activeTab === "closed") return t.status === "closed";
     return true;
   });
 
@@ -3381,11 +3423,15 @@ const StudentTicketsPanel = () => {
             {/*Add marginTop: "0px" for alignment - 06-08-2026 */}
             <input
               type="text"
+              className="input-reset"
               placeholder="Search student, subject…"
               value={p.search}
               onChange={(e) => p.setSearch(e.target.value)}
               style={{
                 marginTop: "0px",
+                padding: 0,
+                height: "100%",
+                width: "100%",
                 flex: 1,
                 border: "none",
                 outline: "none",
@@ -3440,40 +3486,27 @@ const StudentTicketsPanel = () => {
               }}
             />
           </button>
-          <div style={{ position: "relative", flexShrink: 0 }}>
-            <select
+          <div style={{ flexShrink: 0, width: 102 }}>
+            <CompactSelect
               value={p.sortBy}
-              onChange={(e) => p.setSortBy(e.target.value)}
-              style={{
-                appearance: "none",
+              onChange={p.setSortBy}
+              ariaLabel="Sort tickets"
+              accent="#6366f1"
+              options={[
+                { value: "newest", label: "Newest" },
+                { value: "oldest", label: "Oldest" },
+                { value: "priority", label: "Priority" },
+                { value: "status", label: "Status" },
+              ]}
+              buttonStyle={{
                 height: 38,
-                padding: "0 24px 0 10px",
+                padding: "0 10px",
                 border: "1.5px solid #d1d5db",
                 borderRadius: 8,
                 background: "#fff",
                 color: "#374151",
                 fontWeight: 600,
                 fontSize: "0.78rem",
-                cursor: "pointer",
-                outline: "none",
-                fontFamily: "inherit",
-              }}
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="priority">Priority</option>
-              <option value="status">Status</option>
-            </select>
-            <ChevronDown
-              style={{
-                position: "absolute",
-                right: 7,
-                top: "50%",
-                transform: "translateY(-50%)",
-                width: 8,
-                height: 8,
-                color: "#9ca3af",
-                pointerEvents: "none",
               }}
             />
           </div>
@@ -3486,16 +3519,14 @@ const StudentTicketsPanel = () => {
         {p.showFilters && (
           <div
             style={{
-              overflow: "hidden",
-              maxHeight: 200,
-              opacity: 1,
+              overflow: "visible",
               marginTop: 10,
             }}
           >
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(3,1fr)",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                 gap: 8,
                 background: "#f9fafb",
                 border: "1.5px solid #e5e7eb",
@@ -3523,7 +3554,7 @@ const StudentTicketsPanel = () => {
                   opts: CATS,
                 },
               ].map(({ label, v, set, opts }) => (
-                <div key={label}>
+                <div key={label} style={{ minWidth: 0 }}>
                   <label
                     style={{
                       display: "block",
@@ -3537,48 +3568,26 @@ const StudentTicketsPanel = () => {
                   >
                     {label}
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <select
-                      value={v}
-                      onChange={(e) => set(e.target.value)}
-                      style={{
-                        width: "100%",
-                        appearance: "none",
-                        padding: "5px 22px 5px 8px",
-                        border:
-                          v !== "all"
-                            ? "1.5px solid #6366f1"
-                            : "1.5px solid #d1d5db",
-                        borderRadius: 7,
-                        background:
-                          v !== "all" ? "rgba(99,102,241,0.06)" : "#fff",
-                        color: v !== "all" ? "#6366f1" : "#374151",
-                        fontWeight: v !== "all" ? 600 : 400,
-                        fontSize: "0.76rem",
-                        cursor: "pointer",
-                        outline: "none",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {opts.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      style={{
-                        position: "absolute",
-                        right: 6,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: 7,
-                        height: 7,
-                        color: "#9ca3af",
-                        pointerEvents: "none",
-                      }}
-                    />
-                  </div>
+                  <CompactSelect
+                    value={v}
+                    onChange={set}
+                    ariaLabel={label}
+                    accent="#6366f1"
+                    options={opts}
+                    buttonStyle={{
+                      padding: "5px 8px",
+                      border:
+                        v !== "all"
+                          ? "1.5px solid #6366f1"
+                          : "1.5px solid #d1d5db",
+                      borderRadius: 7,
+                      background:
+                        v !== "all" ? "rgba(99,102,241,0.06)" : "#fff",
+                      color: v !== "all" ? "#6366f1" : "#374151",
+                      fontWeight: v !== "all" ? 600 : 400,
+                      fontSize: "0.76rem",
+                    }}
+                  />
                 </div>
               ))}
             </div>
@@ -3591,7 +3600,7 @@ const StudentTicketsPanel = () => {
         <div className="lg:col-span-1">
           <div
             className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col"
-            style={{ minHeight: 580 }}
+            style={{ height: 660 }}
           >
             <div
               className="px-3 pt-3 pb-2 border-b border-gray-100"
@@ -3688,7 +3697,7 @@ const StudentTicketsPanel = () => {
               </div>
             </div>
 
-            <div style={{ flex: 1, overflowY: "auto", maxHeight: 480 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
               {filtered.length === 0 ? (
                 <div className="p-8 text-center">
                   <div className="w-12 h-12 mx-auto mb-3 bg-gray-100 rounded-full flex items-center justify-center">
@@ -4067,6 +4076,7 @@ const StudentTicketsPanel = () => {
                           <ChatBubble
                             msg={msg}
                             selectedTicket={p.selectedTicket}
+                            allMessages={p.messages[p.selectedTicket._id] || []}
                             onReply={p.setReplyingTo}
                             onDelete={p.setDelTarget}
                             token={token}
@@ -4151,6 +4161,7 @@ const StudentTicketsPanel = () => {
                     <input
                       type="file"
                       className="hidden"
+                      style={{ display: "none" }}
                       multiple
                       accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.gif,.webp"
                       onChange={p.pickFiles}
@@ -4197,6 +4208,7 @@ const StudentTicketsPanel = () => {
                   </button>
                   <input
                     type="text"
+                    className="input-reset"
                     placeholder={
                       p.isListening
                         ? "Listening..."
@@ -4208,6 +4220,7 @@ const StudentTicketsPanel = () => {
                     }
                     style={{
                       flex: 1,
+                      margin: 0,
                       height: 38,
                       boxSizing: "border-box",
                       border: `1.5px solid ${isAutoEscalated ? "#3b82f6" : "#d1d5db"}`,
@@ -4223,8 +4236,6 @@ const StudentTicketsPanel = () => {
                       background: "#fff",
                       color: "#1f2937",
                       transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                      display: "flex",
-                      alignItems: "center",
                     }}
                     onFocus={(e) => {
                       e.target.style.borderColor = isAutoEscalated
@@ -4451,8 +4462,8 @@ const StudentTicketsPanel = () => {
                 <label className="text-xs font-medium text-gray-500">
                   Description
                 </label>
-                <p className="text-sm text-gray-900 bg-gray-50 p-3 rounded-lg">
-                  {p.ticketDetail.description}
+                <p className="text-sm text-gray-900 bg-gray-50 p-3 rounded-lg whitespace-pre-wrap break-words leading-relaxed">
+                  {formatSupportMessageText(p.ticketDetail.description)}
                 </p>
               </div>
               <div>
@@ -5096,9 +5107,8 @@ const SchoolStudentPanel = () => {
   const inProgressCount = p.tickets.filter(
     (t) => t.status === "in-progress",
   ).length;
-  const resolvedCount = p.tickets.filter(
-    (t) => t.status === "resolved" || t.status === "closed",
-  ).length;
+  const resolvedCount = p.tickets.filter((t) => t.status === "resolved").length;
+  const closedCount = p.tickets.filter((t) => t.status === "closed").length;
 
   const TABS = [
     { id: "all", label: "All", count: p.tickets.length },
@@ -5112,6 +5122,7 @@ const SchoolStudentPanel = () => {
     { id: "open", label: "Open", count: openCount },
     { id: "in-progress", label: "In Progress", count: inProgressCount },
     { id: "resolved", label: "Resolved", count: resolvedCount },
+    { id: "closed", label: "Closed", count: closedCount },
   ];
 
   const filtered = p.tickets.filter((t) => {
@@ -5121,6 +5132,7 @@ const SchoolStudentPanel = () => {
     if (p.activeTab === "open") return t.status === "open";
     if (p.activeTab === "in-progress") return t.status === "in-progress";
     if (p.activeTab === "resolved") return t.status === "resolved";
+    if (p.activeTab === "closed") return t.status === "closed";
     return true;
   });
 
@@ -5389,12 +5401,16 @@ const SchoolStudentPanel = () => {
             {/*Add marginTop : "0px" for alignment - 06-08-2026 */}
             <input
               type="text"
+              className="input-reset"
               placeholder="Search student, subject…"
               value={p.search}
               onChange={(e) => p.setSearch(e.target.value)}
               style={{
                 flex: 1,
                 marginTop: "0px",
+                padding: 0,
+                height: "100%",
+                width: "100%",
                 border: "none",
                 outline: "none",
                 fontSize: "0.8rem",
@@ -5448,40 +5464,27 @@ const SchoolStudentPanel = () => {
               }}
             />
           </button>
-          <div style={{ position: "relative", flexShrink: 0 }}>
-            <select
+          <div style={{ flexShrink: 0, width: 102 }}>
+            <CompactSelect
               value={p.sortBy}
-              onChange={(e) => p.setSortBy(e.target.value)}
-              style={{
-                appearance: "none",
+              onChange={p.setSortBy}
+              ariaLabel="Sort tickets"
+              accent="#6366f1"
+              options={[
+                { value: "newest", label: "Newest" },
+                { value: "oldest", label: "Oldest" },
+                { value: "priority", label: "Priority" },
+                { value: "status", label: "Status" },
+              ]}
+              buttonStyle={{
                 height: 38,
-                padding: "0 24px 0 10px",
+                padding: "0 10px",
                 border: "1.5px solid #d1d5db",
                 borderRadius: 8,
                 background: "#fff",
                 color: "#374151",
                 fontWeight: 600,
                 fontSize: "0.78rem",
-                cursor: "pointer",
-                outline: "none",
-                fontFamily: "inherit",
-              }}
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="priority">Priority</option>
-              <option value="status">Status</option>
-            </select>
-            <ChevronDown
-              style={{
-                position: "absolute",
-                right: 7,
-                top: "50%",
-                transform: "translateY(-50%)",
-                width: 8,
-                height: 8,
-                color: "#9ca3af",
-                pointerEvents: "none",
               }}
             />
           </div>
@@ -5492,11 +5495,11 @@ const SchoolStudentPanel = () => {
           />
         </div>
         {p.showFilters && (
-          <div style={{ marginTop: 10 }}>
+          <div style={{ marginTop: 10, overflow: "visible" }}>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(3,1fr)",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                 gap: 8,
                 background: "#f9fafb",
                 border: "1.5px solid #e5e7eb",
@@ -5524,7 +5527,7 @@ const SchoolStudentPanel = () => {
                   opts: CATS,
                 },
               ].map(({ label, v, set, opts }) => (
-                <div key={label}>
+                <div key={label} style={{ minWidth: 0 }}>
                   <label
                     style={{
                       display: "block",
@@ -5538,48 +5541,26 @@ const SchoolStudentPanel = () => {
                   >
                     {label}
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <select
-                      value={v}
-                      onChange={(e) => set(e.target.value)}
-                      style={{
-                        width: "100%",
-                        appearance: "none",
-                        padding: "5px 22px 5px 8px",
-                        border:
-                          v !== "all"
-                            ? "1.5px solid #6366f1"
-                            : "1.5px solid #d1d5db",
-                        borderRadius: 7,
-                        background:
-                          v !== "all" ? "rgba(99,102,241,0.06)" : "#fff",
-                        color: v !== "all" ? "#6366f1" : "#374151",
-                        fontWeight: v !== "all" ? 600 : 400,
-                        fontSize: "0.76rem",
-                        cursor: "pointer",
-                        outline: "none",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {opts.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      style={{
-                        position: "absolute",
-                        right: 6,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: 7,
-                        height: 7,
-                        color: "#9ca3af",
-                        pointerEvents: "none",
-                      }}
-                    />
-                  </div>
+                  <CompactSelect
+                    value={v}
+                    onChange={set}
+                    ariaLabel={label}
+                    accent="#6366f1"
+                    options={opts}
+                    buttonStyle={{
+                      padding: "5px 8px",
+                      border:
+                        v !== "all"
+                          ? "1.5px solid #6366f1"
+                          : "1.5px solid #d1d5db",
+                      borderRadius: 7,
+                      background:
+                        v !== "all" ? "rgba(99,102,241,0.06)" : "#fff",
+                      color: v !== "all" ? "#6366f1" : "#374151",
+                      fontWeight: v !== "all" ? 600 : 400,
+                      fontSize: "0.76rem",
+                    }}
+                  />
                 </div>
               ))}
             </div>
@@ -5591,7 +5572,7 @@ const SchoolStudentPanel = () => {
         <div className="lg:col-span-1">
           <div
             className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col"
-            style={{ minHeight: 580 }}
+            style={{ height: 660 }}
           >
             <div
               className="px-3 pt-3 pb-2 border-b border-gray-100"
@@ -5677,7 +5658,7 @@ const SchoolStudentPanel = () => {
               </div>
             </div>
 
-            <div style={{ flex: 1, overflowY: "auto", maxHeight: 480 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
               {filtered.length === 0 ? (
                 <div className="p-8 text-center">
                   <div
@@ -6045,6 +6026,7 @@ const SchoolStudentPanel = () => {
                           <ChatBubble
                             msg={msg}
                             selectedTicket={p.selectedTicket}
+                            allMessages={p.messages[p.selectedTicket._id] || []}
                             onReply={p.setReplyingTo}
                             onDelete={p.setDelTarget}
                             token={token}
@@ -6128,6 +6110,7 @@ const SchoolStudentPanel = () => {
                     <input
                       type="file"
                       className="hidden"
+                      style={{ display: "none" }}
                       multiple
                       accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.gif,.webp"
                       onChange={p.pickFiles}
@@ -6174,6 +6157,7 @@ const SchoolStudentPanel = () => {
                   </button>
                   <input
                     type="text"
+                    className="input-reset"
                     placeholder={
                       p.isListening
                         ? "Listening..."
@@ -6185,6 +6169,7 @@ const SchoolStudentPanel = () => {
                     }
                     style={{
                       flex: 1,
+                      margin: 0,
                       height: 38,
                       boxSizing: "border-box",
                       border: `1.5px solid ${isAutoEscalated ? "#3b82f6" : "#d1d5db"}`,
@@ -6200,8 +6185,6 @@ const SchoolStudentPanel = () => {
                       background: "#fff",
                       color: "#1f2937",
                       transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                      display: "flex",
-                      alignItems: "center",
                     }}
                     onFocus={(e) => {
                       e.target.style.borderColor = isAutoEscalated

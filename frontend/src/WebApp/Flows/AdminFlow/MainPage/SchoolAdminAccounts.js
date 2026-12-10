@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import jsPDF from "jspdf";
 import axios from "../../../../api/axiosInstance";
-import { AiOutlineLeft, AiOutlineRight } from "react-icons/ai";
+import { AiOutlineLeft, AiOutlineRight, AiOutlineClose, AiOutlineLoading3Quarters } from "react-icons/ai";
 
 
 const SchoolAdminAccounts = () => {
@@ -12,6 +12,7 @@ const SchoolAdminAccounts = () => {
   const [selectedAdmin, setSelectedAdmin] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [actionLoading, setActionLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10);
   const [searchQuery, setSearchQuery] = useState("");
@@ -43,6 +44,7 @@ const SchoolAdminAccounts = () => {
   );
 
   const handleApprove = async () => {
+    setActionLoading(true);
     try {
       await axios.patch(`/api/school-admin/approve/${confirmAction.adminId}`);
 
@@ -54,11 +56,14 @@ const SchoolAdminAccounts = () => {
       setConfirmAction(null);
     } catch (err) {
       alert("Approval failed.");
+    } finally {
+      setActionLoading(false);
     }
   };
 
 
   const handleReject = async () => {
+    setActionLoading(true);
     try {
       await axios.patch(`/api/school-admin/reject/${confirmAction.adminId}`);
       setAdmins((prev) =>
@@ -69,6 +74,8 @@ const SchoolAdminAccounts = () => {
       setConfirmAction(null);
     } catch (err) {
       alert("Rejection failed.");
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -93,16 +100,186 @@ const SchoolAdminAccounts = () => {
   };
 
   const downloadPDF = () => {
-    const doc = new jsPDF();
-    doc.text("School Admin Details", 10, 10);
-    doc.text(`School Name: ${selectedAdmin.schoolName}`, 10, 20);
-    doc.text(`Email: ${selectedAdmin.contactEmail}`, 10, 30);
-    doc.text(`Phone: ${selectedAdmin.contactPhone}`, 10, 40);
-    doc.text(`City: ${selectedAdmin.city}`, 10, 50);
-    doc.text(`State: ${selectedAdmin.state}`, 10, 60);
-    doc.text(`Country: ${selectedAdmin.country}`, 10, 70);
-    doc.text(`Status: ${selectedAdmin.status}`, 10, 80);
-    doc.save(`${selectedAdmin.schoolName}_Details.pdf`);
+    if (!selectedAdmin) return;
+
+    const val = (v) =>
+      v !== undefined && v !== null && String(v).trim() !== ""
+        ? String(v).trim()
+        : "N/A";
+
+    const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 15;
+    const contentWidth = pageWidth - margin * 2;
+
+    // Top Header Banner
+    doc.setFillColor(29, 78, 216); // blue-700
+    doc.rect(0, 0, pageWidth, 38, "F");
+    doc.setFillColor(13, 148, 136); // teal accent strip
+    doc.rect(0, 38, pageWidth, 2.5, "F");
+
+    doc.setTextColor(191, 219, 254);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text("EDUTECHEX  |  ADMIN VERIFICATION RECORD", margin, 13);
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    doc.text("School Admin Details", margin, 25);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(219, 234, 254);
+    doc.text("Full profile submitted for institutional verification", margin, 32.5);
+
+    // Status Pill in header (right side)
+    const statusText = val(selectedAdmin.status || "Pending");
+    const statusPalette =
+      statusText === "Approved"
+        ? { bg: [220, 252, 231], fg: [21, 128, 61] }
+        : statusText === "Rejected"
+          ? { bg: [254, 226, 226], fg: [185, 28, 28] }
+          : { bg: [254, 249, 195], fg: [161, 98, 7] };
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    const pillW = Math.max(26, doc.getTextWidth(statusText) + 12);
+    const pillX = pageWidth - margin - pillW;
+    doc.setFillColor(...statusPalette.bg);
+    doc.roundedRect(pillX, 14, pillW, 9, 4.5, 4.5, "F");
+    doc.setTextColor(...statusPalette.fg);
+    doc.text(statusText, pillX + pillW / 2, 19.8, { align: "center" });
+
+    let y = 50;
+
+    // School Summary Highlight Card
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(margin, y, contentWidth, 24, 3, 3, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text("INSTITUTION", margin + 6, y + 7.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13.5);
+    doc.setTextColor(15, 23, 42);
+    const schoolTitleLines = doc.splitTextToSize(val(selectedAdmin.schoolName), contentWidth - 65);
+    doc.text(schoolTitleLines[0], margin + 6, y + 15);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Affiliation: ${val(selectedAdmin.affiliation)}`, margin + 6, y + 20.5);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    const generatedLabel = `Generated: ${new Date().toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })}`;
+    doc.text(generatedLabel, pageWidth - margin - 6, y + 14.5, { align: "right" });
+
+    y += 33;
+
+    // Helper to render a section header + 2-column grid of rounded field cards
+    const renderSection = (sectionTitle, fields) => {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      doc.setTextColor(30, 64, 175);
+      doc.text(sectionTitle.toUpperCase(), margin, y);
+
+      doc.setDrawColor(219, 234, 254);
+      doc.setLineWidth(0.6);
+      doc.line(margin, y + 2.5, pageWidth - margin, y + 2.5);
+      y += 7;
+
+      const colGap = 6;
+      const colW = (contentWidth - colGap) / 2;
+
+      for (let i = 0; i < fields.length; i += 2) {
+        const pair = [fields[i], fields[i + 1]].filter(Boolean);
+        const prepared = pair.map((item) => {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(10);
+          const lines = doc.splitTextToSize(val(item.value), colW - 10);
+          return { ...item, lines };
+        });
+        const maxLines = Math.max(...prepared.map((p) => p.lines.length), 1);
+        const rowHeight = Math.max(17, 10.5 + maxLines * 5);
+
+        if (y + rowHeight > pageHeight - 24) {
+          doc.addPage();
+          y = margin;
+        }
+
+        const rowY = y;
+        prepared.forEach((item, colIdx) => {
+          const x = margin + colIdx * (colW + colGap);
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(226, 232, 240);
+          doc.setLineWidth(0.35);
+          doc.roundedRect(x, rowY, colW, rowHeight, 2.5, 2.5, "FD");
+
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(7.8);
+          doc.setTextColor(100, 116, 139);
+          doc.text(item.label.toUpperCase(), x + 5, rowY + 6);
+
+          doc.setFont("helvetica", item.isLink ? "normal" : "bold");
+          doc.setFontSize(10);
+          if (item.isLink && val(item.value) !== "N/A") {
+            doc.setTextColor(37, 99, 235);
+          } else if (val(item.value) === "N/A") {
+            doc.setTextColor(148, 163, 184);
+          } else {
+            doc.setTextColor(15, 23, 42);
+          }
+          doc.text(item.lines, x + 5, rowY + 12.2);
+        });
+
+        y += rowHeight + 4.5;
+      }
+
+      y += 4;
+    };
+
+    renderSection("Contact Information", [
+      { label: "Contact Person", value: selectedAdmin.contactPerson },
+      { label: "Email Address", value: selectedAdmin.contactEmail || selectedAdmin.email },
+      { label: "Phone Number", value: selectedAdmin.contactPhone },
+      { label: "Website", value: selectedAdmin.website, isLink: true },
+    ]);
+
+    renderSection("Address & Location", [
+      { label: "Street Address", value: selectedAdmin.address },
+      { label: "City", value: selectedAdmin.city },
+      { label: "State / Province", value: selectedAdmin.province || selectedAdmin.state },
+      { label: "Postal Code", value: selectedAdmin.postalCode },
+      { label: "Country", value: selectedAdmin.country },
+      { label: "Account Status", value: statusText },
+    ]);
+
+    // Footer
+    const footerY = pageHeight - 13;
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.35);
+    doc.line(margin, footerY - 5, pageWidth - margin, footerY - 5);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text("Edutechex — School Admin Account Verification Summary", margin, footerY);
+    doc.text("Page 1 of 1", pageWidth - margin, footerY, { align: "right" });
+
+    const safeName = val(selectedAdmin.schoolName).replace(/[^a-zA-Z0-9_-]+/g, "_");
+    doc.save(`${safeName}_Details.pdf`);
   };
 
   const indexOfLast = currentPage * itemsPerPage;
@@ -141,13 +318,28 @@ const SchoolAdminAccounts = () => {
     <div className="p-6 bg-white rounded-lg shadow-lg max-w-6xl mx-auto font-poppins">
       <h2 className="text-3xl font-bold text-center text-blue-700 mb-6">School Admin Accounts for Approval</h2>
 
-      <input
-        type="text"
-        value={searchQuery}
-        onChange={handleSearch}
-        placeholder="Search by School Name or Email"
-        className="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-blue-400"
-      />
+      <div className="relative mb-4">
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={handleSearch}
+          placeholder="Search by School Name or Email"
+          className="input-reset w-full p-3 pr-10 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setCurrentPage(1);
+            }}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1 rounded-full transition-colors"
+            aria-label="Clear search"
+          >
+            <AiOutlineClose size={16} />
+          </button>
+        )}
+      </div>
 
       <div className="overflow-x-auto shadow-md rounded-lg">
         <table className="w-full table-auto border-collapse whitespace-nowrap min-w-max">
@@ -285,7 +477,7 @@ const SchoolAdminAccounts = () => {
               </div>
               <div>
                 <label className="font-semibold block">State</label>
-                <p>{selectedAdmin.state}</p>
+                <p>{selectedAdmin.province || selectedAdmin.state || "N/A"}</p>
               </div>
               <div>
                 <label className="font-semibold block">Postal Code</label>
@@ -297,14 +489,22 @@ const SchoolAdminAccounts = () => {
               </div>
               <div>
                 <label className="font-semibold block">Website</label>
-                <a
-                  href={selectedAdmin.website}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 underline"
-                >
-                  {selectedAdmin.website || "N/A"}
-                </a>
+                {selectedAdmin.website && selectedAdmin.website.trim() ? (
+                  <a
+                    href={
+                      /^https?:\/\//i.test(selectedAdmin.website.trim())
+                        ? selectedAdmin.website.trim()
+                        : `https://${selectedAdmin.website.trim()}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 underline break-all"
+                  >
+                    {selectedAdmin.website}
+                  </a>
+                ) : (
+                  <p className="text-gray-500">N/A</p>
+                )}
               </div>
               <div>
                 <label className="font-semibold block">Contact Person</label>
@@ -354,8 +554,29 @@ const SchoolAdminAccounts = () => {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
           <div className="bg-white rounded-lg p-6 w-full max-w-md text-center">
             <h3 className="text-lg font-bold mb-4">Confirm {confirmAction.type}?</h3>
-            <button className="bg-green-500 text-white px-4 py-2 rounded mr-2" onClick={confirmActionHandler}>Yes</button>
-            <button className="bg-gray-300 text-black px-4 py-2 rounded" onClick={() => setConfirmAction(null)}>No</button>
+            <div className="inline-flex items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={confirmActionHandler}
+                className={`inline-flex items-center justify-center gap-2 text-white px-4 py-2 rounded font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                  confirmAction.type === "reject"
+                    ? "bg-red-600 hover:bg-red-700"
+                    : "bg-green-500 hover:bg-green-600"
+                }`}
+              >
+                {actionLoading && <AiOutlineLoading3Quarters className="animate-spin" size={14} />}
+                {actionLoading ? "Processing..." : "Yes"}
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => setConfirmAction(null)}
+                className="bg-gray-300 hover:bg-gray-400 text-black px-4 py-2 rounded font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                No
+              </button>
+            </div>
           </div>
         </div>
       )}

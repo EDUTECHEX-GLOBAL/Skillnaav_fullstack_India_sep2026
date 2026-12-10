@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
 import axios from "../../../../api/axiosInstance";
@@ -19,10 +19,20 @@ const SchoolAdminRegister = () => {
   const [otp, setOtp] = useState("");
   const [otpVerified, setOtpVerified] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -52,10 +62,13 @@ const SchoolAdminRegister = () => {
       setErrorMessage("");
       setSuccessMessage("");
 
-      const response = await axios.post("/api/school-admin/send-verification-code", { email });
+      const response = await axios.post("/api/school-admin/send-verification-code", {
+        email: email.trim().toLowerCase(),
+      });
 
       if (response.data.message) {
         setOtpSent(true);
+        setResendCooldown(60);
         setSuccessMessage("OTP sent to email.");
       }
     } catch (error) {
@@ -65,14 +78,54 @@ const SchoolAdminRegister = () => {
     }
   };
 
+  const handleResendOtp = async () => {
+    if (!formData.email || resendCooldown > 0 || resendLoading || loading) {
+      return;
+    }
+
+    const emailErr = validateEmail(formData.email);
+    if (emailErr) {
+      setErrorMessage(emailErr);
+      return;
+    }
+
+    try {
+      setResendLoading(true);
+      setErrorMessage("");
+      setSuccessMessage("");
+
+      const response = await axios.post("/api/school-admin/send-verification-code", {
+        email: formData.email.trim().toLowerCase(),
+      });
+
+      if (response.data.message) {
+        setOtp("");
+        setResendCooldown(60);
+        setSuccessMessage("A new OTP has been sent to your email.");
+      }
+    } catch (error) {
+      setErrorMessage(error.response?.data?.message || "Failed to resend OTP. Try again.");
+      if (error.response?.data?.retryAfter) {
+        setResendCooldown(error.response.data.retryAfter);
+      }
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
   const verifyOtp = async () => {
+    if (!otp.trim()) {
+      setErrorMessage("Please enter the OTP.");
+      return;
+    }
+
     try {
       setLoading(true);
       setErrorMessage("");
       setSuccessMessage("");
 
       const response = await axios.post("/api/school-admin/verify-otp", {
-        email: formData.email,
+        email: formData.email.trim().toLowerCase(),
         otp: otp.trim(),
       });
 
@@ -188,14 +241,14 @@ const SchoolAdminRegister = () => {
           </div>
 
           {/* Send OTP Button */}
-          {!otpVerified && (
+          {!otpVerified && !otpSent && (
             <button
               type="button"
-              className="w-full bg-blue-500 text-white py-2 rounded-md mb-4 hover:bg-blue-600"
+              className="w-full bg-blue-500 text-white py-2 rounded-md mb-4 hover:bg-blue-600 cursor-pointer disabled:opacity-60"
               onClick={sendOtp}
-              disabled={loading || otpSent}
+              disabled={loading}
             >
-              {loading ? "Sending OTP..." : otpSent ? "OTP Sent" : "Send OTP"}
+              {loading ? "Sending OTP..." : "Send OTP"}
             </button>
           )}
 
@@ -206,15 +259,46 @@ const SchoolAdminRegister = () => {
                 type="text"
                 name="otp"
                 placeholder="Enter OTP"
-                className="w-full mb-4 p-3 border border-gray-300 rounded-md"
+                className="w-full mb-2 p-3 border border-gray-300 rounded-md"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
               />
+              <div className="flex items-center justify-between text-xs mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpSent(false);
+                    setOtp("");
+                    setResendCooldown(0);
+                    setErrorMessage("");
+                    setSuccessMessage("");
+                  }}
+                  className="text-gray-500 hover:text-gray-700 hover:underline cursor-pointer"
+                >
+                  Change email
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={resendCooldown > 0 || resendLoading || loading}
+                  className={`font-semibold ${
+                    resendCooldown > 0 || resendLoading || loading
+                      ? "text-gray-400 cursor-not-allowed"
+                      : "text-blue-600 hover:underline cursor-pointer"
+                  }`}
+                >
+                  {resendLoading
+                    ? "Resending OTP..."
+                    : resendCooldown > 0
+                    ? `Resend OTP in ${resendCooldown}s`
+                    : "Resend OTP"}
+                </button>
+              </div>
               <button
                 type="button"
-                className="w-full bg-green-500 text-white py-2 rounded-md mb-4 hover:bg-green-600"
+                className="w-full bg-green-500 text-white py-2 rounded-md mb-4 hover:bg-green-600 cursor-pointer disabled:opacity-60"
                 onClick={verifyOtp}
-                disabled={loading}
+                disabled={loading || resendLoading}
               >
                 {loading ? "Verifying..." : "Verify OTP"}
               </button>

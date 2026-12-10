@@ -13,11 +13,19 @@ axiosInstance.interceptors.request.use((config) => {
 axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Suppress console error for expected 404s (e.g., schedule not created yet)
+    // Suppress console error for expected 404s (e.g., schedule not created yet, doubts summary fallback)
     const url = error?.config?.url || "";
-    const isExpected404 = error?.response?.status === 404 && url.includes("/api/schedule/get-schedule");
+    const isExpected404 =
+      error?.response?.status === 404 &&
+      (url.includes("/api/schedule/get-schedule") ||
+        url.includes("/api/internship-queries"));
+    const isFeatureNotice =
+      error?.response?.status === 503 &&
+      ["FEATURE_DISABLED", "MAINTENANCE_MODE"].includes(
+        error?.response?.data?.code
+      );
 
-    if (!isExpected404) {
+    if (!isExpected404 && !isFeatureNotice) {
       console.error("❌ API Error:", error?.response || error.message);
     }
     

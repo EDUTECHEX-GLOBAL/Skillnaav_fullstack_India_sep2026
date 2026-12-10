@@ -9,7 +9,17 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
   const [error, setError] = useState(null);
   const [timeRange, setTimeRange] = useState("30d");
   const [exporting, setExporting] = useState(false);
+  const [actionModal, setActionModal] = useState(null);
   const API = process.env.REACT_APP_API_URL?.replace(/\/$/, "") || "";
+
+  useEffect(() => {
+    if (!actionModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setActionModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [actionModal]);
 
   const fetchSummary = useCallback(async () => {
     try {
@@ -59,7 +69,12 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Export failed:', err);
-      alert('Failed to export data. Please try again.');
+      setActionModal({
+        variant: 'error',
+        title: 'Export Failed',
+        description: 'Failed to export data. Please try again.',
+        confirmLabel: 'OK',
+      });
     } finally {
       setExporting(false);
     }
@@ -67,32 +82,62 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
 
   // View all feedback
   const handleViewAllFeedback = () => {
-    navigate('/admin/feedback');
+    const feedbackRoutes = {
+      user: '/admin-main-page/user-feedback',
+      partner: '/admin-main-page/partner-feedback',
+      schoolAdmin: '/admin-main-page/school-feedback',
+    };
+    navigate(feedbackRoutes[flow] || '/admin-main-page/feedback-list');
   };
 
   // Address top issues
   const handleAddressTopIssues = () => {
     if (!summary?.issuesByFlow) {
-      alert('No issues found to address.');
+      setActionModal({
+        variant: 'info',
+        title: 'No Issues Found',
+        description: 'No issues found to address.',
+        confirmLabel: 'OK',
+      });
       return;
     }
     
     // Collect all issues
     const allIssues = Object.entries(summary.issuesByFlow).flatMap(([flowType, issues]) =>
       issues.map(issue => ({ ...issue, flowType }))
-    ).sort((a, b) => (b.count || 0) - (a.count || 0));
+    ).sort((a, b) => ((b.count || 0) - (a.count || 0)) || ((a.sentiment === 'negative' ? 0 : 1) - (b.sentiment === 'negative' ? 0 : 1)));
     
     const topIssue = allIssues[0];
     
     if (topIssue) {
-      const message = `Top Issue to Address:\n\n"${topIssue.text || 'No description'}"\n\n📊 Reported ${topIssue.count} times by ${topIssue.flowType}s\n📝 Sentiment: ${topIssue.sentiment || 'neutral'}\n\n✅ Suggested Actions:\n1. Investigate this issue\n2. Create a task for the development team\n3. Contact affected users if needed\n4. Schedule a follow-up review`;
-      
-      if (window.confirm(message)) {
-        // You can open a task creation modal or navigate to task management
-        console.log('Creating task for issue:', topIssue);
-      }
+      setActionModal({
+        variant: 'issue',
+        title: 'Top Issue to Address',
+        quote: topIssue.text || 'No description',
+        meta: [
+          `Reported ${topIssue.count} ${topIssue.count === 1 ? 'time' : 'times'} by ${topIssue.flowType}s`,
+          `Sentiment: ${topIssue.sentiment || 'neutral'}`,
+        ],
+        listHeading: 'Suggested Actions',
+        items: [
+          'Investigate this issue',
+          'Create a task for the development team',
+          'Contact affected users if needed',
+          'Schedule a follow-up review',
+        ],
+        confirmLabel: 'OK',
+        cancelLabel: 'Cancel',
+        onConfirm: () => {
+          setActionModal(null);
+        },
+      });
     } else {
-      alert('No issues found to address.');
+      setActionModal({
+        variant: 'info',
+        title: 'No Issues Found',
+        description: 'No issues found to address.',
+        confirmLabel: 'OK',
+      });
     }
   };
 
@@ -100,23 +145,35 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
   const handleScheduleReview = () => {
     const nextWeek = new Date();
     nextWeek.setDate(nextWeek.getDate() + 7);
-    
-    const message = `Schedule Feedback Review Meeting\n\n📅 Suggested: ${nextWeek.toLocaleDateString()} at 2:00 PM (30 min)\n\n📋 Agenda:\n1. Review feedback trends\n2. Discuss top issues\n3. Plan improvements\n\nCreate calendar event?`;
-    
-    if (window.confirm(message)) {
-      // Create Google Calendar event
-      const startDate = new Date(nextWeek);
-      startDate.setHours(14, 0, 0);
-      const endDate = new Date(startDate);
-      endDate.setHours(14, 30, 0);
-      
-      const formatDateForCalendar = (date) => {
-        return date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-      };
-      
-      const calendarUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=Feedback+Review+Meeting&details=Monthly+feedback+review+and+planning&dates=${formatDateForCalendar(startDate)}/${formatDateForCalendar(endDate)}`;
-      window.open(calendarUrl, '_blank');
-    }
+
+    setActionModal({
+      variant: 'schedule',
+      title: 'Schedule Feedback Review Meeting',
+      meta: [`Suggested: ${nextWeek.toLocaleDateString()} at 2:00 PM (30 min)`],
+      listHeading: 'Agenda',
+      items: [
+        'Review feedback trends',
+        'Discuss top issues',
+        'Plan improvements',
+      ],
+      footerNote: 'Create calendar event?',
+      confirmLabel: 'Create Event',
+      cancelLabel: 'Cancel',
+      onConfirm: () => {
+        const startDate = new Date(nextWeek);
+        startDate.setHours(14, 0, 0);
+        const endDate = new Date(startDate);
+        endDate.setHours(14, 30, 0);
+
+        const formatDateForCalendar = (date) => {
+          return date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+        };
+
+        const calendarUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=Feedback+Review+Meeting&details=Monthly+feedback+review+and+planning&dates=${formatDateForCalendar(startDate)}/${formatDateForCalendar(endDate)}`;
+        window.open(calendarUrl, '_blank');
+        setActionModal(null);
+      },
+    });
   };
 
   // Export summary as Excel/CSV (client-side)
@@ -192,7 +249,12 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
       document.body.removeChild(link);
     } catch (err) {
       console.error('Summary export failed:', err);
-      alert('Failed to export summary.');
+      setActionModal({
+        variant: 'error',
+        title: 'Export Failed',
+        description: 'Failed to export summary.',
+        confirmLabel: 'OK',
+      });
     }
   };
 
@@ -734,11 +796,148 @@ export default function AdminFeedbackDashboard({ flow = "all" }) {
               })}
             </div>
             <div className="mt-2 md:mt-0">
-              Showing data for the last {timeRange.replace('d', ' days').replace('m', ' months').replace('y', ' year')}
+              Showing data for the last {({
+                "7d": "7 days",
+                "30d": "30 days",
+                "90d": "90 days",
+                "1y": "year",
+              }[timeRange] || timeRange.replace(/d$/, " days").replace(/m$/, " months").replace(/y$/, " year"))}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Custom Centered Notification / Action Modal */}
+      {actionModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setActionModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="analytics-modal-title"
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-100 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    actionModal.variant === 'issue' || actionModal.variant === 'error'
+                      ? 'bg-red-50 text-red-600'
+                      : actionModal.variant === 'schedule'
+                        ? 'bg-purple-50 text-purple-600'
+                        : 'bg-blue-50 text-blue-600'
+                  }`}
+                >
+                  {actionModal.variant === 'schedule' ? (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                  ) : actionModal.variant === 'issue' || actionModal.variant === 'error' ? (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.998-.833-2.732 0L4.346 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  )}
+                </div>
+                <h3 id="analytics-modal-title" className="text-base font-bold text-gray-900">
+                  {actionModal.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionModal(null)}
+                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                aria-label="Close modal"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="px-6 py-5 space-y-4 text-sm text-gray-700">
+              {actionModal.description && (
+                <p className="text-gray-600 leading-relaxed">{actionModal.description}</p>
+              )}
+
+              {actionModal.quote && (
+                <div className="rounded-xl border border-red-100 bg-red-50/60 px-4 py-3 text-gray-800 font-medium italic">
+                  &ldquo;{actionModal.quote}&rdquo;
+                </div>
+              )}
+
+              {actionModal.meta?.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {actionModal.meta.map((item, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {actionModal.items?.length > 0 && (
+                <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                  {actionModal.listHeading && (
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">
+                      {actionModal.listHeading}
+                    </p>
+                  )}
+                  <ol className="list-decimal list-inside space-y-1.5 text-sm text-gray-700">
+                    {actionModal.items.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              {actionModal.footerNote && (
+                <p className="text-sm font-medium text-gray-800">{actionModal.footerNote}</p>
+              )}
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 bg-gray-50 border-t border-gray-100">
+              {actionModal.cancelLabel && (
+                <button
+                  type="button"
+                  onClick={() => setActionModal(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+                >
+                  {actionModal.cancelLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (actionModal.onConfirm) actionModal.onConfirm();
+                  else setActionModal(null);
+                }}
+                className={`px-5 py-2 rounded-xl text-sm font-semibold text-white shadow-sm transition-colors ${
+                  actionModal.variant === 'schedule'
+                    ? 'bg-purple-600 hover:bg-purple-700'
+                    : actionModal.variant === 'issue' || actionModal.variant === 'error'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                {actionModal.confirmLabel || 'OK'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,12 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import axios from "../../../../api/axiosInstance";
+import {
+  validateEmail,
+  validateContactPhone,
+  validatePostalCode,
+  validateContactName,
+} from "../../../../utils/validators";
 
 const SCHOOL_TYPE_OPTIONS = [
   { value: "", label: "Select School Type" },
@@ -147,6 +153,14 @@ const SchoolAdminProfileForm = () => {
 
   const [statusModal, setStatusModal] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [contactPersonError, setContactPersonError] = useState("");
+  const [contactEmailError, setContactEmailError] = useState("");
+  const [contactPhoneError, setContactPhoneError] = useState("");
+  const [postalCodeError, setPostalCodeError] = useState("");
+  const contactPersonRef = useRef(null);
+  const contactEmailRef = useRef(null);
+  const contactPhoneRef = useRef(null);
+  const postalCodeRef = useRef(null);
 
   const [formData, setFormData] = useState({
     schoolName: initialRegisterData.schoolName || "",
@@ -172,11 +186,85 @@ const SchoolAdminProfileForm = () => {
       setFormData({ ...formData, [name]: files[0] });
     } else {
       setFormData({ ...formData, [name]: value });
+      if (name === "contactPerson") {
+        if (contactPersonError || /[0-9]/.test(value) || /[^A-Za-z\s'.-]/.test(value)) {
+          setContactPersonError(validateContactName(value));
+        }
+      }
+      if (name === "contactEmail") {
+        setContactEmailError(value ? validateEmail(value) : "");
+      }
+      if (name === "contactPhone") {
+        const phoneCountry = formData.country || "India";
+        const trimmed = String(value || "").trim();
+        const digitsCount = trimmed.replace(/\D/g, "").length;
+        const allowedPrefixedLength =
+          phoneCountry === "India" &&
+          ((trimmed.startsWith("+91") && digitsCount <= 12) ||
+            (trimmed.startsWith("91") && digitsCount <= 12) ||
+            (trimmed.startsWith("0") && digitsCount <= 11));
+        if (
+          contactPhoneError ||
+          /[^0-9+\s()-]/.test(value) ||
+          (phoneCountry === "India" && digitsCount > 10 && !allowedPrefixedLength) ||
+          (phoneCountry !== "India" && digitsCount > 15)
+        ) {
+          setContactPhoneError(validateContactPhone(value, phoneCountry));
+        }
+      }
+      if (name === "postalCode") {
+        const pinCountry = formData.country || "India";
+        const trimmedPin = String(value || "").trim();
+        if (
+          postalCodeError ||
+          (pinCountry === "India" &&
+            (/[^\d]/.test(trimmedPin) || trimmedPin.startsWith("0") || trimmedPin.length > 6)) ||
+          (pinCountry !== "India" &&
+            (/[^A-Za-z0-9\s-]/.test(trimmedPin) || trimmedPin.length > 10))
+        ) {
+          setPostalCodeError(validatePostalCode(value, pinCountry));
+        }
+      }
+      if (name === "country") {
+        if (contactPhoneError) {
+          setContactPhoneError(validateContactPhone(formData.contactPhone, value || "India"));
+        }
+        if (postalCodeError) {
+          setPostalCodeError(validatePostalCode(formData.postalCode, value || "India"));
+        }
+      }
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    const postalErr = validatePostalCode(formData.postalCode, formData.country || "India");
+    const personErr = validateContactName(formData.contactPerson);
+    const emailErr = validateEmail(formData.contactEmail);
+    const phoneErr = validateContactPhone(formData.contactPhone, formData.country || "India");
+
+    setPostalCodeError(postalErr || "");
+    setContactPersonError(personErr || "");
+    setContactEmailError(emailErr || "");
+    setContactPhoneError(phoneErr || "");
+
+    if (postalErr) {
+      postalCodeRef.current?.focus();
+      return;
+    }
+    if (personErr) {
+      contactPersonRef.current?.focus();
+      return;
+    }
+    if (emailErr) {
+      contactEmailRef.current?.focus();
+      return;
+    }
+    if (phoneErr) {
+      contactPhoneRef.current?.focus();
+      return;
+    }
 
     const formPayload = new FormData();
     Object.keys(initialRegisterData).forEach((key) => {
@@ -349,16 +437,27 @@ const SchoolAdminProfileForm = () => {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">PIN / Postal Code</label>
               <input
+                ref={postalCodeRef}
                 type="text"
                 name="postalCode"
-                placeholder="PIN Code (e.g., 500081 or 110001)"
+                placeholder="PIN Code (e.g., 500081)"
                 value={formData.postalCode}
                 onChange={handleChange}
-                pattern="^[1-9][0-9]{5}$|^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$|^\d{5}(-\d{4})?$"
-                title="Format: 6-digit PIN code (e.g., 500081)"
-                className="w-full p-3 border border-gray-300 rounded-md"
+                onBlur={(e) =>
+                  setPostalCodeError(validatePostalCode(e.target.value, formData.country || "India"))
+                }
+                inputMode="numeric"
+                maxLength={10}
+                className={`w-full p-3 border rounded-md ${
+                  postalCodeError
+                    ? "border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
+                    : "border-gray-300"
+                }`}
                 required
               />
+              {postalCodeError && (
+                <p className="text-red-500 text-xs mt-1">{postalCodeError}</p>
+              )}
             </div>
 
             <div>
@@ -423,46 +522,67 @@ const SchoolAdminProfileForm = () => {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Contact Person</label>
               <input
+                ref={contactPersonRef}
                 type="text"
                 name="contactPerson"
                 placeholder="Contact Person Name"
                 value={formData.contactPerson}
                 onChange={handleChange}
-                className="w-full p-3 border border-gray-300 rounded-md"
+                onBlur={(e) => setContactPersonError(validateContactName(e.target.value))}
+                className={`w-full p-3 border rounded-md ${
+                  contactPersonError ? "border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200" : "border-gray-300"
+                }`}
                 required
               />
+              {contactPersonError && (
+                <p className="text-red-500 text-xs mt-1">{contactPersonError}</p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Contact Email</label>
               <input
+                ref={contactEmailRef}
                 type="email"
                 name="contactEmail"
                 placeholder="Contact Email"
                 value={formData.contactEmail}
                 onChange={handleChange}
-                className="w-full p-3 border border-gray-300 rounded-md"
+                onBlur={(e) => setContactEmailError(validateEmail(e.target.value))}
+                className={`w-full p-3 border rounded-md ${
+                  contactEmailError ? "border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200" : "border-gray-300"
+                }`}
                 required
               />
+              {contactEmailError && (
+                <p className="text-red-500 text-xs mt-1">{contactEmailError}</p>
+              )}
             </div>
 
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Contact Phone</label>
               <input
+                ref={contactPhoneRef}
                 type="tel"
                 name="contactPhone"
-                placeholder="Contact Phone"
+                placeholder="Contact Phone (e.g., 9876543210)"
                 value={formData.contactPhone}
-                onChange={(e) => {
-                  const numericOnly = e.target.value.replace(/\D/g, "");
-                  setFormData({ ...formData, contactPhone: numericOnly });
-                }}
-                inputMode="numeric"
-                pattern="[0-9]*"
-                title="Please enter numbers only"
-                className="w-full p-3 border border-gray-300 rounded-md"
+                onChange={handleChange}
+                onBlur={(e) =>
+                  setContactPhoneError(validateContactPhone(e.target.value, formData.country || "India"))
+                }
+                inputMode="tel"
+                maxLength={25}
+                className={`w-full p-3 border rounded-md ${
+                  contactPhoneError
+                    ? "border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
+                    : "border-gray-300"
+                }`}
                 required
               />
+              {contactPhoneError && (
+                <p className="text-red-500 text-xs mt-1">{contactPhoneError}</p>
+              )}
             </div>
           </div>
         </div>

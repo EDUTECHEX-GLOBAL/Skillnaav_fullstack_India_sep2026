@@ -5,6 +5,14 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPaperPlane, faSpinner, faTimes } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "react-toastify";
 
+const getTodayLocalISO = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const SendOfferLetter = ({ student, internshipId, onSuccess, onCancel }) => {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState(null);
@@ -13,6 +21,7 @@ const SendOfferLetter = ({ student, internshipId, onSuccess, onCancel }) => {
   const [position, setPosition] = useState("");
 
   const partnerId = localStorage.getItem("partnerId");
+  const todayStr = getTodayLocalISO();
 
   useEffect(() => {
     const fetchInternship = async () => {
@@ -23,9 +32,11 @@ const SendOfferLetter = ({ student, internshipId, onSuccess, onCancel }) => {
         const data = response.data;
         setInternship(data);
         setPosition(data.jobTitle || "");
-        setJoiningDate(
-          data.startDate ? new Date(data.startDate).toISOString().split("T")[0] : ""
-        );
+        const rawStart = data.startDate
+          ? new Date(data.startDate).toISOString().split("T")[0]
+          : "";
+        const currentToday = getTodayLocalISO();
+        setJoiningDate(rawStart && rawStart >= currentToday ? rawStart : currentToday);
       } catch (err) {
         console.error("Error fetching internship:", err);
         setError(err.response?.data?.message || "Failed to load internship details");
@@ -41,6 +52,10 @@ const SendOfferLetter = ({ student, internshipId, onSuccess, onCancel }) => {
 
       if (!student || !joiningDate || !internship) {
         throw new Error("Please fill in all required fields");
+      }
+
+      if (joiningDate < getTodayLocalISO()) {
+        throw new Error("Joining date cannot be in the past. Please select today or a future date.");
       }
 
       const response = await axios.post(
@@ -147,10 +162,27 @@ const SendOfferLetter = ({ student, internshipId, onSuccess, onCancel }) => {
               <input
                 type="date"
                 value={joiningDate}
-                onChange={(e) => setJoiningDate(e.target.value)}
-                min={new Date().toISOString().split("T")[0]}
-                className="w-full border px-3 py-2 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setJoiningDate(val);
+                  if (val && val < todayStr) {
+                    setError("Joining date cannot be in the past. Please select today or a future date.");
+                  } else if (error && error.includes("past")) {
+                    setError(null);
+                  }
+                }}
+                min={todayStr}
+                className={`w-full border px-3 py-2 rounded focus:outline-none focus:ring-2 text-sm ${
+                  joiningDate && joiningDate < todayStr
+                    ? "border-red-400 focus:ring-red-400"
+                    : "focus:ring-blue-500"
+                }`}
               />
+              {joiningDate && joiningDate < todayStr && (
+                <p className="text-xs text-red-500 mt-1">
+                  Joining date cannot be in the past.
+                </p>
+              )}
             </div>
           </div>
 

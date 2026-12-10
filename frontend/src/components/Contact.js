@@ -348,7 +348,7 @@ export default function Contact({ className = "" }) {
           {/* Submit Button with Green State */}
           <button
             type="submit"
-            className={`py-2.5 px-6 rounded-md text-sm sm:text-base font-medium focus:outline-none focus:ring-2 transition-all duration-300 shadow-md flex items-center justify-center gap-2 ${
+            className={`py-1.5 px-4 rounded-md text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 transition-all duration-300 shadow-sm flex items-center justify-center gap-1.5 ${
               submitted
                 ? "bg-green-600 text-white hover:bg-green-700 focus:ring-green-400"
                 : "bg-white text-pink-600 hover:bg-pink-50 focus:ring-pink-500"

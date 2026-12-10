@@ -13,6 +13,7 @@ import SchoolAdminSidebar from "./pages/SchoolAdminSidebar";
 import UploadStudents from "./pages/UploadStudents";
 import StudentProfileOverview from "./pages/StudentProfileOverview";
 import SavedJobsPage from "./pages/SavedJobsPage";
+import SchoolAdminNotifications from "./pages/SchoolAdminNotifications";
 import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
 
 const DEFAULT_TAB = "dashboard";
@@ -30,6 +31,7 @@ const VALID_TABS = new Set([
   "curriculum",
   "profile-completion",
   "support",
+  "notifications",
 ]);
 
 const TAB_ROUTE_SEGMENTS = {
@@ -43,6 +45,7 @@ const TAB_ROUTE_SEGMENTS = {
   profile: "profile",
   "profile-completion": "profile-completion",
   support: "support",
+  notifications: "notifications",
 };
 
 const normalizePath = (path = "") => {
@@ -151,6 +154,8 @@ const SchoolAdminDashboard = () => {
         return <SchoolAdminProfile />;
       case "profile-completion":
         return <StudentProfileOverview />;
+      case "notifications":
+        return <SchoolAdminNotifications />;
       case "support":
         return <Navigate to="/schooladmin-support" replace />;
       default:
@@ -163,6 +168,8 @@ const SchoolAdminDashboard = () => {
       <SchoolAdminNavbar
         onLogout={handleLogout}
         onToggleSidebar={handleToggleSidebar}
+        onSelectTab={handleSelectTab}
+        selectedTab={selectedTab}
       />
 
       <div className="flex flex-1 overflow-hidden relative">
@@ -187,7 +194,7 @@ const SchoolAdminDashboard = () => {
           )}
         </button>
 
-        <main className="flex-1 overflow-y-auto hide-scrollbar p-4">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden hide-scrollbar p-3 sm:p-4">
           {renderContent()}
         </main>
       </div>

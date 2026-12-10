@@ -5,11 +5,13 @@ const mongoose = require("mongoose");
 const STUDENT_CATEGORIES = [
   "Technical Issue",
   "Billing & Payments",
-  "Internship Access",
   "Account Issue",
   "Student Management",
   "General Inquiry",
 ];
+
+// Keep legacy category allowed in schema enum so historical tickets remain editable.
+const LEGACY_CATEGORIES = ["Internship Access"];
 
 const SCHOOL_ADMIN_CATEGORIES = [
   "Technical Issue",
@@ -32,6 +34,7 @@ const ALL_CATEGORIES = [...new Set([
   ...STUDENT_CATEGORIES,
   ...SCHOOL_ADMIN_CATEGORIES,
   ...PARTNER_CATEGORIES,
+  ...LEGACY_CATEGORIES,
 ])];
 
 // ─── Schema ───────────────────────────────────────────────────────────────────

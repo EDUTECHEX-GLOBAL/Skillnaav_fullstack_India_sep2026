@@ -92,11 +92,13 @@ const workspaceAssignmentSchema = new mongoose.Schema(
       type: String,
       enum: [
         "builtin-cad",
+        "cad",
         "jscad",
         "code",
         "web",
         "sql",
         "diagram",
+        "drawio",
         "whiteboard",
         "data",
         "markdown",
@@ -143,7 +145,7 @@ const workspaceAssignmentSchema = new mongoose.Schema(
     schoolName: { type: String, trim: true, default: null, index: true },
 
     dueDate: { type: Date, default: null },
-    allowLateSubmission: { type: Boolean, default: true },
+    allowLateSubmission: { type: Boolean, default: false },
     maxScore: { type: Number, default: 100, min: 1 },
 
     starterFiles: { type: [starterFileSchema], default: [] },

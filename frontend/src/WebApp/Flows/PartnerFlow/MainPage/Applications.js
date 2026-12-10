@@ -19,6 +19,7 @@ import {
   faChevronDown,
   faChevronUp,
   faUserCheck,
+  faComments,
 } from "@fortawesome/free-solid-svg-icons";
 import Modal from "./Modal";
 import ScheduleForm from "./ScheduleForm";
@@ -28,6 +29,7 @@ import ConfirmCloseSchedule from "./ConfirmCloseSchedule";
 import InternshipScheduleViewer from "./InternshipScheduleViewer";
 import AttendanceDashboard from "./AttendanceDashboard";
 import TimeSlotsSelected from "./TimeSlotsSelected";
+import PartnerInternshipQueriesModal from "./PartnerInternshipQueriesModal";
 
 const AI_API = "/api/ai";
 const CLOSE_SCHEDULE_TEMPLATES_PER_PAGE = 12;
@@ -213,6 +215,7 @@ const InternshipList = () => {
   const [loadingApplications, setLoadingApplications] = useState({});
   const [shortlistedCandidates, setShortlistedCandidates] = useState({});
   const [loadingShortlist, setLoadingShortlist] = useState(false);
+  const [shortlistError, setShortlistError] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
   const [modalData, setModalData] = useState({
     open: false,
@@ -265,6 +268,10 @@ const InternshipList = () => {
     open: false,
     internshipId: null,
   });
+
+  const [selectedInternshipForQueries, setSelectedInternshipForQueries] = useState(null);
+  const [isQueriesModalOpen, setIsQueriesModalOpen] = useState(false);
+  const [queryCounts, setQueryCounts] = useState({});
 
   // ─── Filter state ────────────────────────────────────────────────────────────
   const [filterType, setFilterType] = useState("All Types");
@@ -412,12 +419,55 @@ const InternshipList = () => {
     [getCachedCloseScheduleTemplates],
   );
 
+  const fetchQueryCounts = useCallback(async (pId) => {
+    if (!pId) return;
+    try {
+      const res = await axios.get(`/api/internship-queries/partner/${pId}/counts`);
+      if (res.data?.counts) {
+        setQueryCounts(res.data.counts);
+      }
+    } catch (err) {
+      // ignore
+    }
+  }, []);
+
+  const openQueriesModal = (internship) => {
+    setSelectedInternshipForQueries(internship);
+    setIsQueriesModalOpen(true);
+  };
+
   useEffect(() => {
     const partnerId = partnerData?._id || localStorage.getItem("partnerId");
     if (!partnerId) return;
 
     fetchCloseScheduleTemplates(partnerId).catch(() => {});
-  }, [partnerData, fetchCloseScheduleTemplates]);
+    fetchQueryCounts(partnerId);
+  }, [partnerData, fetchCloseScheduleTemplates, fetchQueryCounts]);
+
+  useEffect(() => {
+    const handleDoubtsEvent = (e) => {
+      const intId = e?.detail?.internshipId;
+      if (!intId || !internships.length) return;
+      const target = internships.find((i) => String(i._id) === String(intId));
+      if (target) {
+        setSelectedInternshipForQueries(target);
+        setIsQueriesModalOpen(true);
+      }
+    };
+
+    const targetFromStorage = sessionStorage.getItem("partnerOpenDoubtsInternshipId");
+    if (targetFromStorage && internships.length) {
+      const target = internships.find((i) => String(i._id) === String(targetFromStorage));
+      if (target) {
+        setSelectedInternshipForQueries(target);
+        setIsQueriesModalOpen(true);
+        sessionStorage.removeItem("partnerOpenDoubtsInternshipId");
+      }
+    }
+
+    window.addEventListener("partnerOpenInternshipDoubts", handleDoubtsEvent);
+    return () => window.removeEventListener("partnerOpenInternshipDoubts", handleDoubtsEvent);
+  }, [internships]);
 
   const handleSearchChange = (e) => {
     const q = e.target.value;
@@ -530,6 +580,7 @@ const InternshipList = () => {
       toast.error("Upgrade to Premium Basic or higher to view applications");
       return;
     }
+    setShortlistError(null);
     try {
       setLoadingApplications((prev) => ({ ...prev, [internshipId]: true }));
       setModalData({
@@ -569,6 +620,7 @@ const InternshipList = () => {
 
   const handleShortlist = async (id, description, skills, threshold) => {
     setAtsModalOpen(false);
+    setShortlistError(null);
     setLoadingShortlist(true);
     setModalData({
       open: true,
@@ -609,8 +661,12 @@ const InternshipList = () => {
         [id]: data.shortlisted_candidates || [],
       }));
       toast.success(`Candidates shortlisted (ATS ≥ ${threshold ?? 30}%)!`);
-    } catch {
-      toast.error("Shortlisting failed. Please try again.");
+    } catch (err) {
+      const backendMsg =
+        err?.response?.data?.message ||
+        "Shortlisting failed. Please try again.";
+      setShortlistError(backendMsg);
+      toast.error(backendMsg);
     } finally {
       setLoadingShortlist(false);
       setModalData((prev) => ({ ...prev, loading: false }));
@@ -624,6 +680,7 @@ const InternshipList = () => {
       );
       return;
     }
+    setShortlistError(null);
     setLoadingShortlist(true);
     setModalData({
       open: true,
@@ -642,8 +699,12 @@ const InternshipList = () => {
         ...prev,
         [internshipId]: data.shortlisted_candidates,
       }));
-    } catch {
-      toast.error("Failed to load shortlisted candidates.");
+    } catch (err) {
+      const backendMsg =
+        err?.response?.data?.message ||
+        "Failed to load shortlisted candidates.";
+      setShortlistError(backendMsg);
+      toast.error(backendMsg);
     } finally {
       setLoadingShortlist(false);
       setModalData((prev) => ({ ...prev, loading: false }));
@@ -1173,13 +1234,15 @@ const InternshipList = () => {
     );
   };
 
-  const closeModal = () =>
+  const closeModal = () => {
+    setShortlistError(null);
     setModalData({
       open: false,
       internshipId: null,
       type: null,
       loading: false,
     });
+  };
 
   // ─── Premium lock ────────────────────────────────────────────────────────────
   const showPremiumLock = (featureName, requiredPlan = "Premium Basic") => (
@@ -1424,13 +1487,24 @@ const InternshipList = () => {
       ) : (
         <div className="space-y-4">
           {internships.map((internship) => {
+            const stipendCur = String(
+              internship.compensationDetails?.currency || "INR"
+            ).toUpperCase();
+            const extraCurrency =
+              stipendCur && stipendCur !== "INR" && stipendCur !== "₹"
+                ? ` ${internship.compensationDetails.currency}`
+                : "";
             const compensationText =
               internship.internshipType === "STIPEND"
-                ? `${internship.compensationDetails?.amount} ${internship.compensationDetails?.currency} / ${internship.compensationDetails?.frequency?.toLowerCase()}`
+                ? `${internship.compensationDetails?.amount || ""}${extraCurrency}${
+                    internship.compensationDetails?.frequency
+                      ? ` / ${internship.compensationDetails.frequency.toLowerCase().replace(/_/g, " ")}`
+                      : ""
+                  }`.trim()
                 : internship.internshipType === "FREE"
                   ? "Unpaid / Free"
                   : internship.internshipType === "PAID"
-                    ? `Student Pays: ₹${internship.compensationDetails?.amount || ""}${internship.compensationDetails?.currency && internship.compensationDetails?.currency !== "INR" && internship.compensationDetails?.currency !== "₹" ? ` ${internship.compensationDetails.currency}` : ""}`.trim()
+                    ? `Student Pays: ${String(internship.compensationDetails?.amount || "").replace(/^[₹\s]+/, "")}${extraCurrency}`.trim()
                     : "N/A";
 
             const isPaidInternship =
@@ -1746,9 +1820,53 @@ const InternshipList = () => {
                           >
                             <FontAwesomeIcon icon={faUserCheck} /> Attendance
                           </button>
+                          <button
+                            onClick={() => openQueriesModal(internship)}
+                            style={{
+                              backgroundColor: "#0d9488",
+                              color: "#ffffff",
+                              boxShadow: "0 2px 6px rgba(13, 148, 136, 0.3)",
+                            }}
+                            className="flex items-center gap-1.5 px-4 py-2 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow transition active:scale-95 relative cursor-pointer"
+                            title="View student doubts & questions for this internship"
+                          >
+                            <FontAwesomeIcon icon={faComments} />
+                            <span>Queries</span>
+                            {queryCounts[internship._id] > 0 && (
+                              <span
+                                style={{ backgroundColor: "#ef4444", color: "#ffffff" }}
+                                className="text-[10px] font-bold px-1.5 py-0.2 rounded-full ml-1"
+                              >
+                                {queryCounts[internship._id]}
+                              </span>
+                            )}
+                          </button>
                         </>
                       ) : (
-                        showPremiumLock("View Schedule", "Premium Basic")
+                        <>
+                          {showPremiumLock("View Schedule", "Premium Basic")}
+                          <button
+                            onClick={() => openQueriesModal(internship)}
+                            style={{
+                              backgroundColor: "#0d9488",
+                              color: "#ffffff",
+                              boxShadow: "0 2px 6px rgba(13, 148, 136, 0.3)",
+                            }}
+                            className="flex items-center gap-1.5 px-4 py-2 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow transition active:scale-95 relative cursor-pointer"
+                            title="View student doubts & questions for this internship"
+                          >
+                            <FontAwesomeIcon icon={faComments} />
+                            <span>Queries</span>
+                            {queryCounts[internship._id] > 0 && (
+                              <span
+                                style={{ backgroundColor: "#ef4444", color: "#ffffff" }}
+                                className="text-[10px] font-bold px-1.5 py-0.2 rounded-full ml-1"
+                              >
+                                {queryCounts[internship._id]}
+                              </span>
+                            )}
+                          </button>
+                        </>
                       )}
 
                       <button
@@ -1759,7 +1877,30 @@ const InternshipList = () => {
                       </button>
                     </>
                   ) : (
-                    showPremiumLock("Schedule", "Premium Plus")
+                    <>
+                      {showPremiumLock("Schedule", "Premium Plus")}
+                      <button
+                        onClick={() => openQueriesModal(internship)}
+                        style={{
+                          backgroundColor: "#0d9488",
+                          color: "#ffffff",
+                          boxShadow: "0 2px 6px rgba(13, 148, 136, 0.3)",
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-2 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow transition active:scale-95 relative cursor-pointer"
+                        title="View student doubts & questions for this internship"
+                      >
+                        <FontAwesomeIcon icon={faComments} />
+                        <span>Queries</span>
+                        {queryCounts[internship._id] > 0 && (
+                          <span
+                            style={{ backgroundColor: "#ef4444", color: "#ffffff" }}
+                            className="text-[10px] font-bold px-1.5 py-0.2 rounded-full ml-1"
+                          >
+                            {queryCounts[internship._id]}
+                          </span>
+                        )}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1842,6 +1983,31 @@ const InternshipList = () => {
               onStatusUpdate={updateApplicationStatus}
             />
           ))}
+        {modalData.type === "shortlisted" &&
+          !modalData.loading &&
+          shortlistError && (
+            <div className="mx-6 mt-5 mb-2 flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 text-base leading-none" aria-hidden="true">
+                  ⚠️
+                </span>
+                <div>
+                  <p className="font-semibold text-amber-900">
+                    AI Shortlisting Unavailable
+                  </p>
+                  <p className="text-amber-800 mt-0.5">{shortlistError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortlistError(null)}
+                className="text-amber-700 hover:text-amber-900 font-bold text-base leading-none"
+                aria-label="Dismiss message"
+              >
+                &times;
+              </button>
+            </div>
+          )}
         {modalData.type === "shortlisted" &&
           !modalData.loading &&
           ((shortlistedCandidates[modalData.internshipId] || []).length ===
@@ -2087,6 +2253,18 @@ const InternshipList = () => {
           </div>
         </div>
       )}
+      {/* ── Student Queries / Doubts Modal ── */}
+      <PartnerInternshipQueriesModal
+        isOpen={isQueriesModalOpen}
+        onClose={() => {
+          setIsQueriesModalOpen(false);
+          setSelectedInternshipForQueries(null);
+          const pId = partnerData?._id || localStorage.getItem("partnerId");
+          fetchQueryCounts(pId);
+        }}
+        internship={selectedInternshipForQueries}
+        partnerId={partnerData?._id || localStorage.getItem("partnerId")}
+      />
     </div>
   );
 };

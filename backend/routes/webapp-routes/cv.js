@@ -73,20 +73,61 @@ function generateCvPdfBuffer(data) {
 
       // Start body content below header
       let currentY = headerHeight + 18;
+      const contentBottom = pageHeight - 48;
 
       const checkPageBreak = (neededHeight = 35) => {
-        if (currentY + neededHeight > pageHeight - 45) {
+        if (currentY + neededHeight > contentBottom) {
           doc.addPage();
           doc.rect(marginX, 25, contentWidth, 1.5).fill(INDIGO);
           currentY = 38;
         }
       };
 
+      const drawWrappedText = (
+        text,
+        { font = "Helvetica", size = 8.5, color = SLATE_600, lineGap = 2, spacingAfter = 6 } = {}
+      ) => {
+        const clean = String(text || "").trim();
+        if (!clean) return;
+        doc.font(font).fontSize(size);
+        const lineHeight = doc.currentLineHeight(true) + lineGap;
+        const paragraphs = clean.split(/\r?\n/);
+
+        paragraphs.forEach((para) => {
+          const words = para.split(/\s+/).filter(Boolean);
+          if (words.length === 0) {
+            currentY += lineHeight * 0.5;
+            return;
+          }
+          let line = "";
+          const lines = [];
+          for (const word of words) {
+            const candidate = line ? `${line} ${word}` : word;
+            if (doc.widthOfString(candidate) > contentWidth && line) {
+              lines.push(line);
+              line = word;
+            } else {
+              line = candidate;
+            }
+          }
+          if (line) lines.push(line);
+
+          lines.forEach((ln) => {
+            checkPageBreak(lineHeight);
+            doc.fillColor(color).font(font).fontSize(size)
+               .text(ln, marginX, currentY, { width: contentWidth, lineBreak: false });
+            currentY += lineHeight;
+          });
+        });
+
+        currentY += spacingAfter;
+      };
+
       const drawSectionTitle = (title) => {
-        checkPageBreak(40);
+        checkPageBreak(42);
         currentY += 8;
         doc.fillColor(INDIGO).font("Helvetica-Bold").fontSize(10)
-           .text(title.toUpperCase(), marginX, currentY);
+           .text(title.toUpperCase(), marginX, currentY, { lineBreak: false });
 
         const textWidth = doc.widthOfString(title.toUpperCase());
         const lineStartX = marginX + textWidth + 8;
@@ -100,26 +141,38 @@ function generateCvPdfBuffer(data) {
       const summary = data.summary || "";
       if (summary.trim()) {
         drawSectionTitle("Professional Summary");
-        doc.fillColor(SLATE_600).font("Helvetica").fontSize(9)
-           .text(summary.trim(), marginX, currentY, { width: contentWidth, lineGap: 2.5 });
-        currentY = doc.y + 6;
+        drawWrappedText(summary, {
+          font: "Helvetica",
+          size: 9,
+          color: SLATE_600,
+          lineGap: 2.5,
+          spacingAfter: 6,
+        });
       }
 
       // ── Education ────────────────────────────────────────
       const hasEducation = data.universityName || data.educationLevel || data.fieldOfStudy;
       if (hasEducation) {
         drawSectionTitle("Education");
-        checkPageBreak(30);
+        checkPageBreak(28);
         if (data.universityName) {
-          doc.fillColor(SLATE_800).font("Helvetica-Bold").fontSize(9.5)
-             .text(data.universityName, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 2;
+          drawWrappedText(data.universityName, {
+            font: "Helvetica-Bold",
+            size: 9.5,
+            color: SLATE_800,
+            lineGap: 1,
+            spacingAfter: 2,
+          });
         }
         const eduMeta = [data.educationLevel, data.fieldOfStudy].filter(Boolean).join("  ·  ");
         if (eduMeta) {
-          doc.fillColor(SLATE_400).font("Helvetica").fontSize(8.5)
-             .text(eduMeta, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 6;
+          drawWrappedText(eduMeta, {
+            font: "Helvetica",
+            size: 8.5,
+            color: SLATE_400,
+            lineGap: 1,
+            spacingAfter: 6,
+          });
         }
       }
 
@@ -128,11 +181,15 @@ function generateCvPdfBuffer(data) {
       if (experience.length > 0) {
         drawSectionTitle("Experience");
         experience.forEach((exp) => {
-          checkPageBreak(45);
+          checkPageBreak(36);
           const title = exp.title || exp.role || "Role / Position";
-          doc.fillColor(SLATE_800).font("Helvetica-Bold").fontSize(9.5)
-             .text(title, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 2;
+          drawWrappedText(title, {
+            font: "Helvetica-Bold",
+            size: 9.5,
+            color: SLATE_800,
+            lineGap: 1,
+            spacingAfter: 2,
+          });
 
           const dateRange = [
             exp.startDate,
@@ -141,15 +198,23 @@ function generateCvPdfBuffer(data) {
 
           const meta = [exp.company, exp.location, dateRange].filter(Boolean).join("   ·   ");
           if (meta) {
-            doc.fillColor(SLATE_400).font("Helvetica").fontSize(8.5)
-               .text(meta, marginX, currentY, { width: contentWidth });
-            currentY = doc.y + 3;
+            drawWrappedText(meta, {
+              font: "Helvetica",
+              size: 8.5,
+              color: SLATE_400,
+              lineGap: 1,
+              spacingAfter: 3,
+            });
           }
 
           if (exp.description) {
-            doc.fillColor(SLATE_600).font("Helvetica").fontSize(8.5)
-               .text(exp.description, marginX, currentY, { width: contentWidth, lineGap: 2 });
-            currentY = doc.y + 6;
+            drawWrappedText(exp.description, {
+              font: "Helvetica",
+              size: 8.5,
+              color: SLATE_600,
+              lineGap: 2,
+              spacingAfter: 6,
+            });
           } else {
             currentY += 4;
           }
@@ -160,7 +225,7 @@ function generateCvPdfBuffer(data) {
       const skills = Array.isArray(data.skills) ? data.skills : [];
       if (skills.length > 0) {
         drawSectionTitle("Skills");
-        checkPageBreak(30);
+        checkPageBreak(26);
         let pillX = marginX;
         let pillY = currentY;
         const pillHeight = 16;
@@ -178,7 +243,7 @@ function generateCvPdfBuffer(data) {
           if (pillX + pillWidth > pageWidth - marginX) {
             pillX = marginX;
             pillY += pillHeight + pillGapY;
-            if (pillY + pillHeight > pageHeight - 45) {
+            if (pillY + pillHeight > contentBottom) {
               doc.addPage();
               doc.rect(marginX, 25, contentWidth, 1.5).fill(INDIGO);
               pillY = 38;
@@ -202,26 +267,38 @@ function generateCvPdfBuffer(data) {
       if (projects.length > 0) {
         drawSectionTitle("Projects");
         projects.forEach((proj) => {
-          checkPageBreak(40);
+          checkPageBreak(36);
           const pName = proj.name || proj.title || "Project";
           const pLink = proj.link || proj.url || "";
           const heading = pLink ? `${pName}  —  ${pLink}` : pName;
 
-          doc.fillColor(SLATE_800).font("Helvetica-Bold").fontSize(9.5)
-             .text(heading, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 2;
+          drawWrappedText(heading, {
+            font: "Helvetica-Bold",
+            size: 9.5,
+            color: SLATE_800,
+            lineGap: 1,
+            spacingAfter: 2,
+          });
 
           const stack = Array.isArray(proj.techStack) ? proj.techStack.join(", ") : (proj.techStack || "");
           if (stack) {
-            doc.fillColor(SLATE_400).font("Helvetica").fontSize(8)
-               .text(`Tech Stack: ${stack}`, marginX, currentY, { width: contentWidth });
-            currentY = doc.y + 3;
+            drawWrappedText(`Tech Stack: ${stack}`, {
+              font: "Helvetica",
+              size: 8,
+              color: SLATE_400,
+              lineGap: 1,
+              spacingAfter: 3,
+            });
           }
 
           if (proj.description) {
-            doc.fillColor(SLATE_600).font("Helvetica").fontSize(8.5)
-               .text(proj.description, marginX, currentY, { width: contentWidth, lineGap: 2 });
-            currentY = doc.y + 6;
+            drawWrappedText(proj.description, {
+              font: "Helvetica",
+              size: 8.5,
+              color: SLATE_600,
+              lineGap: 2,
+              spacingAfter: 6,
+            });
           } else {
             currentY += 4;
           }
@@ -235,15 +312,25 @@ function generateCvPdfBuffer(data) {
         certifications.forEach((cert) => {
           checkPageBreak(25);
           const cName = cert.name || cert.title || "";
-          doc.fillColor(SLATE_800).font("Helvetica-Bold").fontSize(9)
-             .text(cName, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 2;
+          if (cName) {
+            drawWrappedText(cName, {
+              font: "Helvetica-Bold",
+              size: 9,
+              color: SLATE_800,
+              lineGap: 1,
+              spacingAfter: 2,
+            });
+          }
 
           const meta = [cert.issuer, cert.issueDate].filter(Boolean).join("   ·   ");
           if (meta) {
-            doc.fillColor(SLATE_400).font("Helvetica").fontSize(8)
-               .text(meta, marginX, currentY, { width: contentWidth });
-            currentY = doc.y + 4;
+            drawWrappedText(meta, {
+              font: "Helvetica",
+              size: 8,
+              color: SLATE_400,
+              lineGap: 1,
+              spacingAfter: 4,
+            });
           }
         });
       }
@@ -259,9 +346,13 @@ function generateCvPdfBuffer(data) {
         }).filter(Boolean).join("    ·    ");
 
         if (langStr) {
-          doc.fillColor(SLATE_600).font("Helvetica").fontSize(8.5)
-             .text(langStr, marginX, currentY, { width: contentWidth });
-          currentY = doc.y + 6;
+          drawWrappedText(langStr, {
+            font: "Helvetica",
+            size: 8.5,
+            color: SLATE_600,
+            lineGap: 1.5,
+            spacingAfter: 6,
+          });
         }
       }
 
@@ -269,13 +360,17 @@ function generateCvPdfBuffer(data) {
       const range = doc.bufferedPageRange();
       for (let i = range.start; i < range.start + range.count; i++) {
         doc.switchToPage(i);
+        const prevBottomMargin = doc.page.margins.bottom;
+        // Disable bottom-margin clamping & wrapping so the footer never spawns a blank trailing page
+        doc.page.margins.bottom = 0;
         doc.fillColor(SLATE_400).font("Helvetica").fontSize(7.5)
            .text(
              `Generated by Edutechex  ·  ${name}  ·  edutechexskills.com`,
              marginX,
              pageHeight - 24,
-             { width: contentWidth, align: "center" }
+             { width: contentWidth, align: "center", lineBreak: false }
            );
+        doc.page.margins.bottom = prevBottomMargin;
       }
 
       doc.end();
@@ -400,5 +495,7 @@ router.post(["/generate/:userId", "/generate"], async (req, res) => {
     });
   }
 });
+
+router.generateCvPdfBuffer = generateCvPdfBuffer;
 
 module.exports = router;

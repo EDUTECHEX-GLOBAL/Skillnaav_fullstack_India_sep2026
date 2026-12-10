@@ -206,7 +206,10 @@ const UserManagement = () => {
 
   const confirmActionHandler = async () => {
     const { type, userId } = confirmAction || {};
-    if (!type || !userId) return;
+    if (!type || !userId) {
+      setConfirmAction(null);
+      return;
+    }
 
     setConfirmLoading(true);
 

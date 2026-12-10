@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "../../api/axiosInstance";
 import { toast } from "react-toastify";
-import { getStudentToken, syncStudentActivity } from "./activitySync";
+import { getLatestSnapshotNote, getStudentToken, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 
 let sqlJsPromise = null;
 
@@ -57,7 +57,7 @@ const SqlLabWorkspace = ({ assignment, initialSubmission, onBack, onUpdated }) =
   const [execTimeMs, setExecTimeMs] = useState(null);
   const [engineReady, setEngineReady] = useState(false);
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
-  const [versionNote, setVersionNote] = useState("");
+  const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
@@ -242,7 +242,6 @@ const SqlLabWorkspace = ({ assignment, initialSubmission, onBack, onUpdated }) =
         headers: { Authorization: `Bearer ${token}` },
       } : {});
       setSubmissionState(res.data.submission);
-      setVersionNote("");
       toast.success("SQL snapshot saved!");
       onUpdated && onUpdated(res.data.submission);
     } catch (err) {
@@ -252,7 +251,13 @@ const SqlLabWorkspace = ({ assignment, initialSubmission, onBack, onUpdated }) =
     }
   };
 
+  const pastDue = isAssignmentPastDue(assignment);
+
   const handleSubmit = async () => {
+    if (pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     if (isSandboxMode) {
       try {
         localStorage.setItem("skillnaav_sql_submitted", String(sqlCode || ""));
@@ -321,11 +326,18 @@ const SqlLabWorkspace = ({ assignment, initialSubmission, onBack, onUpdated }) =
           </button>
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || pastDue}
             onClick={handleSubmit}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            title={pastDue ? "Submission deadline has passed" : ""}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? "Submitting..." : isSandboxMode ? "Submit (Assigned Only)" : "Submit Work"}
+            {submitting
+              ? "Submitting..."
+              : pastDue
+                ? "Deadline Passed"
+                : isSandboxMode
+                  ? "Submit (Assigned Only)"
+                  : "Submit Work"}
           </button>
         </div>
       </div>
@@ -370,8 +382,8 @@ const SqlLabWorkspace = ({ assignment, initialSubmission, onBack, onUpdated }) =
               value={sqlCode}
               onChange={(e) => setSqlCode(e.target.value)}
               spellCheck={false}
-              rows={11}
-              className="w-full resize-y bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
+              rows={12}
+              className="textarea-reset w-full min-h-[260px] resize-y border-0 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
             />
           </div>
 

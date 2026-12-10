@@ -161,16 +161,27 @@ const QuestionReview = ({ questions, detailed }) => {
                   </div>
                   
                   {/* Explanation */}
-                  {question.explanation && (
-                    <div className="p-4 bg-blue-50 rounded-lg mb-4 border border-blue-200">
-                      <p className="text-sm font-semibold text-blue-900 mb-2">
-                        📖 Explanation
-                      </p>
-                      <p className="text-sm text-blue-800 leading-relaxed">
-                        {question.explanation}
-                      </p>
-                    </div>
-                  )}
+                  {(() => {
+                    const isPlaceholder =
+                      !question.explanation ||
+                      /^AI generated/i.test(String(question.explanation).trim());
+                    const explanationContent = !isPlaceholder
+                      ? String(question.explanation).trim()
+                      : question.correctAnswer
+                        ? `The correct answer is "${question.correctAnswer}" because it accurately fulfills the core concepts and principles required for ${question.domain || "this question"}.`
+                        : null;
+                    if (!explanationContent) return null;
+                    return (
+                      <div className="p-4 bg-blue-50 rounded-lg mb-4 border border-blue-200">
+                        <p className="text-sm font-semibold text-blue-900 mb-2">
+                          📖 Explanation
+                        </p>
+                        <p className="text-sm text-blue-800 leading-relaxed">
+                          {explanationContent}
+                        </p>
+                      </div>
+                    );
+                  })()}
                   
                   {/* Metadata */}
                   {question.metadata && (

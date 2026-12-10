@@ -14,10 +14,12 @@ import {
   X,
   Briefcase,
   Award,
+  RefreshCw,
 } from "lucide-react";
 import axios from "../../api/axiosInstance";
+import AdminDatePicker from "../../pages/Admin/AdminDatePicker";
 import StudentWorkInspector from "./StudentWorkInspector";
-import { formatDurationSeconds } from "./activitySync";
+import { formatDueDateTime, formatDurationSeconds } from "./activitySync";
 import {
   FREE_TOOL_CATALOG,
   WORK_SPACE_SECTORS,
@@ -87,6 +89,14 @@ const getAuthToken = (role = "school-admin") => {
   );
 };
 
+const toLocalDatetimeInputValue = (val) => {
+  if (!val) return "";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 const createInitialForm = () => ({
   title: "",
   description: "",
@@ -102,7 +112,7 @@ const createInitialForm = () => ({
   externalToolUrl: "",
   dueDate: "",
   maxScore: 100,
-  allowLateSubmission: true,
+  allowLateSubmission: false,
   isGlobal: false,
   targetScope: "all",
   internshipId: "",
@@ -141,6 +151,7 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [inspectVersionIdx, setInspectVersionIdx] = useState(null);
   const [livePolling, setLivePolling] = useState(true);
+  const [refreshingReview, setRefreshingReview] = useState(false);
   const [gradeFeedback, setGradeFeedback] = useState("");
   const [rubricPoints, setRubricPoints] = useState([]);
   const [grading, setGrading] = useState(false);
@@ -193,11 +204,22 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
     return loadSavedCustomTools(pid);
   });
 
+  const normalizeCustomToolList = useCallback((tools = []) => {
+    if (!Array.isArray(tools)) return [];
+    return tools.map((t) => ({
+      ...t,
+      id: t?.id || t?._id,
+      isCustom: true,
+      mode: t?.mode || "iframe",
+      liveMonitored: Boolean(t?.liveMonitored),
+    }));
+  }, []);
+
   const fetchCustomTools = useCallback(async () => {
     const pid = getStoredPartnerId();
     const token = getAuthToken(role);
     if (!token) {
-      setCustomTools(loadSavedCustomTools(pid));
+      setCustomTools(normalizeCustomToolList(loadSavedCustomTools(pid)));
       return;
     }
 
@@ -206,16 +228,17 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.data?.success && Array.isArray(res.data.tools)) {
-        setCustomTools(res.data.tools);
+        const normalized = normalizeCustomToolList(res.data.tools);
+        setCustomTools(normalized);
         try {
           const key = getCustomToolsStorageKey(pid);
-          localStorage.setItem(key, JSON.stringify(res.data.tools));
+          localStorage.setItem(key, JSON.stringify(normalized));
         } catch (_) {}
       }
     } catch (err) {
-      setCustomTools(loadSavedCustomTools(pid));
+      setCustomTools(normalizeCustomToolList(loadSavedCustomTools(pid)));
     }
-  }, [role]);
+  }, [role, normalizeCustomToolList]);
 
   useEffect(() => {
     fetchCustomTools();
@@ -228,6 +251,56 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
     license: "Open Source / Free",
     description: "",
   });
+  const [customUrlEmbedNotice, setCustomUrlEmbedNotice] = useState("");
+  const [formUrlEmbedNotice, setFormUrlEmbedNotice] = useState("");
+
+  useEffect(() => {
+    const runCheck = (rawUrl, setNotice) => {
+      const cleaned = String(rawUrl || "").trim();
+      if (!cleaned || !/^https?:\/\//i.test(cleaned)) {
+        setNotice("");
+        return undefined;
+      }
+      try {
+        new URL(cleaned);
+      } catch {
+        setNotice("");
+        return undefined;
+      }
+      let cancelled = false;
+      const timer = setTimeout(() => {
+        axios
+          .get("/api/daily-work/check-embed", { params: { url: cleaned } })
+          .then((res) => {
+            if (cancelled) return;
+            const d = res.data || {};
+            if (d.embeddable === false) {
+              setNotice(
+                `${d.hostname || "This site"} blocks inline iframe embedding (${
+                  d.reason || "frame policy"
+                }). Students will see a one-click "Launch in New Tab" workspace card instead of a refused-to-connect screen.`
+              );
+            } else {
+              setNotice("");
+            }
+          })
+          .catch(() => {
+            if (!cancelled) setNotice("");
+          });
+      }, 450);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    };
+
+    const cleanupCustom = runCheck(customToolDraft.embedUrl, setCustomUrlEmbedNotice);
+    const cleanupForm = runCheck(form.externalToolUrl, setFormUrlEmbedNotice);
+    return () => {
+      if (cleanupCustom) cleanupCustom();
+      if (cleanupForm) cleanupForm();
+    };
+  }, [customToolDraft.embedUrl, form.externalToolUrl]);
 
   // Guided Share Flow inside Modal: Sector -> Internship -> Tool -> Send
   const [modalSectorId, setModalSectorId] = useState("");
@@ -353,7 +426,30 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
     };
   }, [form.internshipId, form.targetScope, role]);
 
+  const isCustomToolItem = (tool) =>
+    Boolean(
+      tool &&
+        (tool.isCustom ||
+          tool._id ||
+          String(tool.id || "").startsWith("custom-") ||
+          !FREE_TOOL_CATALOG.some((f) => f.id === tool.id))
+    );
+
   const handleSelectTool = (toolId) => {
+    const customMatch = customTools.find(
+      (t) => String(t.id) === String(toolId) || String(t._id || "") === String(toolId)
+    );
+    if (customMatch || !FREE_TOOL_CATALOG.some((f) => f.id === toolId)) {
+      setForm((prev) => ({
+        ...prev,
+        toolType: "custom-oss-tool",
+        workspaceMode: "iframe",
+        category: customMatch?.category || prev.category,
+        externalToolUrl: customMatch?.embedUrl || prev.externalToolUrl || "",
+      }));
+      return;
+    }
+
     const meta = getToolMeta(toolId);
     const nextWorkspaceMode = meta.mode || "builtin-cad";
 
@@ -458,7 +554,7 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
   };
 
   const handleShareToolWithStudents = (tool) => {
-    const isCustom = Boolean(tool.isCustom);
+    const isCustom = isCustomToolItem(tool);
     setEditingAssignmentId(null);
     setForm({
       ...createInitialForm(),
@@ -499,9 +595,9 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
       difficulty: assignment.difficulty || "Beginner",
       workspaceMode: assignment.workspaceMode || toolMeta.mode || "builtin-cad",
       externalToolUrl: assignment.externalToolUrl || toolMeta.embedUrl || "",
-      dueDate: assignment.dueDate ? assignment.dueDate.slice(0, 10) : "",
+      dueDate: toLocalDatetimeInputValue(assignment.dueDate),
       maxScore: assignment.maxScore || 100,
-      allowLateSubmission: assignment.allowLateSubmission !== false,
+      allowLateSubmission: Boolean(assignment.allowLateSubmission),
       isGlobal: Boolean(assignment.isGlobal),
       targetScope: assignment.targetScope || (assignment.internshipId ? "internship" : "all"),
       internshipId: assignment.internshipId || "",
@@ -532,6 +628,7 @@ const PartnerWorkspaceManager = ({ role = "school-admin" }) => {
       const token = getAuthToken(role);
       const payload = {
         ...form,
+        dueDate: form.dueDate ? new Date(form.dueDate).toISOString() : null,
         isGlobal: form.targetScope === "all",
         internshipId: form.targetScope === "internship" ? form.internshipId : null,
         targetStudentIds:
@@ -767,10 +864,16 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
   const openSubmissionsReview = useCallback(async (assignment, { silent = false } = {}) => {
     try {
+      if (!silent) {
+        setRefreshingReview(true);
+      }
       const token = getAuthToken(role);
-      const res = await axios.get(`/api/daily-work/assignments/${assignment._id}/submissions`, {
+      const request = axios.get(`/api/daily-work/assignments/${assignment._id}/submissions`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      const [res] = silent
+        ? [await request]
+        : await Promise.all([request, new Promise((resolve) => setTimeout(resolve, 350))]);
       setReviewAssignment(res.data.assignment);
       const subs = res.data.submissions || [];
       setSubmissions(subs);
@@ -796,6 +899,10 @@ const getToolRubric = (toolMeta, existingRubric) => {
     } catch (err) {
       if (!silent) {
         toast.error(err?.response?.data?.message || "Failed to fetch live student activity");
+      }
+    } finally {
+      if (!silent) {
+        setRefreshingReview(false);
       }
     }
   }, [role, selectSubmissionForReview]);
@@ -970,10 +1077,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
             </button>
             <button
               type="button"
+              disabled={refreshingReview}
               onClick={() => openSubmissionsReview(reviewAssignment)}
-              className="rounded-xl border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition active:scale-95"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition active:scale-95 disabled:opacity-70 disabled:cursor-wait cursor-pointer"
             >
-              ↻ Refresh
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshingReview ? "animate-spin" : ""}`} />
+              <span>{refreshingReview ? "Refreshing..." : "Refresh"}</span>
             </button>
             <span className="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-indigo-100 border border-white/15">
               {submissions.length} Students
@@ -985,7 +1094,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
         <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Interactive Dropdown Trigger for 100 Students */}
-            <div className="relative flex-1 min-w-[280px] max-w-2xl" ref={studentDropdownRef}>
+            <div className="relative flex-1 min-w-0 sm:min-w-[240px] max-w-2xl" ref={studentDropdownRef}>
               <button
                 type="button"
                 onClick={() => setStudentDropdownOpen((v) => !v)}
@@ -1278,11 +1387,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 className="flex items-center justify-between w-full h-full text-left group transition cursor-pointer border-none bg-transparent p-0"
                 title={isRubricAccordionOpen ? "Click to collapse rubric" : "Click to drop down rubric"}
               >
-                <div className="flex flex-col justify-between h-[44px] min-w-0 pr-3">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-indigo-600 transition leading-none whitespace-nowrap">
+                <div className="flex flex-col justify-between h-[44px] min-w-0 flex-1 pr-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-indigo-600 transition leading-none truncate">
                     Rubric Evaluation
                   </span>
-                  <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-950 transition whitespace-nowrap">
+                  <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-950 transition truncate">
                     Tool-specific benchmarks
                   </span>
                 </div>
@@ -1360,9 +1469,9 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 )}
 
                 {/* Rubric Evaluation Detailed Breakdown */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden transition-all">
-                  <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
+                <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition-all">
+                  <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50 rounded-t-2xl flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1 basis-[150px]">
                       <div className="flex items-center gap-2">
                         <Award className="h-4 w-4 text-emerald-600 shrink-0" />
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
@@ -1375,7 +1484,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                     </div>
 
                     {/* Overall Score Dropdown inside details panel */}
-                    <div className="shrink-0 flex items-center gap-2 relative" ref={scoreDropdownRef}>
+                    <div className="shrink-0 ml-auto flex items-center gap-2 relative max-w-full" ref={scoreDropdownRef}>
                       <button
                         type="button"
                         onClick={() => setIsScoreDropdownOpen((v) => !v)}
@@ -1470,8 +1579,8 @@ const getToolRubric = (toolMeta, existingRubric) => {
                             key={r.criterion}
                             className="rounded-xl border border-slate-200/80 bg-white p-3 hover:border-slate-300 transition shadow-2xs"
                           >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0 flex-1 basis-[200px]">
                                 <h5 className="text-xs font-bold text-slate-800 leading-snug">
                                   {r.criterion}
                                 </h5>
@@ -1482,8 +1591,8 @@ const getToolRubric = (toolMeta, existingRubric) => {
                                 )}
                               </div>
 
-                              {/* Clean Stepper & Direct Score Input (No Giant Overspilling Dropdowns) */}
-                              <div className="shrink-0 flex items-center rounded-xl border border-slate-300 bg-slate-50/70 p-0.5 shadow-2xs hover:border-indigo-400 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100 transition">
+                              {/* Clean Stepper & Direct Score Input (Never crushes description text) */}
+                              <div className="shrink-0 ml-auto flex items-center rounded-xl border border-slate-300 bg-slate-50/70 p-0.5 shadow-2xs hover:border-indigo-400 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100 transition">
                                 <button
                                   type="button"
                                   aria-label="Decrease score"
@@ -1557,11 +1666,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         Instructor Feedback
                       </label>
                       <textarea
-                        rows={3}
+                        rows={4}
                         placeholder="Add personalized feedback, guidance, or next steps for the student..."
                         value={gradeFeedback}
                         onChange={(e) => setGradeFeedback(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                        className="w-full min-h-[88px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-2xs"
                       />
                     </div>
 
@@ -1703,6 +1812,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 placeholder="https://..."
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
               />
+              {customUrlEmbedNotice && (
+                <p className="mt-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                  {customUrlEmbedNotice}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1812,7 +1926,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
               Shared Tools &amp; Active Tasks ({assignments.length})
             </h2>
           </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {assignments.map((a) => {
               const toolMeta = getToolMeta(a.toolType || a.workspaceMode);
 
@@ -1831,7 +1945,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
                   <div className="p-3.5 sm:p-4">
                     {/* Clean Top Meta Row: Tool Pill + Difficulty Pill on Left, Status Pill on Right */}
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/90 bg-indigo-50/80 px-2 py-0.5 text-[11px] font-bold text-indigo-700 shadow-2xs">
                           <Sparkles className="h-3 w-3 text-indigo-600" />
@@ -1885,53 +1999,62 @@ const getToolRubric = (toolMeta, existingRubric) => {
                     </p>
 
                     {/* Mini-Metric Plain Dashboard (No colors, clean neutral style) */}
-                    <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
-                        <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-500">Active/Draft</span>
+                    <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
+                        <span className="block truncate text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                          Active/Draft
+                        </span>
                         <span className="text-xs font-extrabold text-slate-900">{a.submissionStats?.working || 0}</span>
                       </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
-                        <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-500">Submitted</span>
+                      <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
+                        <span className="block truncate text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                          Submitted
+                        </span>
                         <span className="text-xs font-extrabold text-slate-900">{a.submissionStats?.submitted || 0}</span>
                       </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
-                        <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-500">Due Date</span>
-                        <span className="text-[11px] font-bold text-slate-900 truncate block">
-                          {a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "No deadline"}
+                      <div className="col-span-2 sm:col-span-1 min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
+                        <span className="block truncate text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                          Due Date
+                        </span>
+                        <span
+                          className="text-[10px] font-bold text-slate-900 block leading-tight mt-0.5"
+                          title={a.dueDate ? formatDueDateTime(a.dueDate) : "No deadline"}
+                        >
+                          {a.dueDate ? formatDueDateTime(a.dueDate) : "No deadline"}
                         </span>
                       </div>
                     </div>
                   </div>
 
                   {/* Footer Action Buttons with Edit */}
-                  <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3.5 py-2">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3.5 py-2.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleEditAssignment(a)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700 transition active:scale-95"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700 transition active:scale-95 cursor-pointer"
                         title="Edit task guidelines, dates, or rubrics"
                       >
-                        <Pencil className="h-3 w-3 text-indigo-600" />
+                        <Pencil className="h-3 w-3 text-indigo-600 shrink-0" />
                         <span>Edit</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteAssignment(a)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-rose-600 shadow-2xs hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition active:scale-95"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 shadow-2xs hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition active:scale-95 cursor-pointer"
                         title="Delete this task"
                       >
-                        <Trash2 className="h-3 w-3" />
-                        <span className="hidden sm:inline">Delete</span>
+                        <Trash2 className="h-3 w-3 shrink-0" />
+                        <span>Delete</span>
                       </button>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => openSubmissionsReview(a)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-slate-900 to-indigo-950 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:from-slate-800 hover:to-indigo-900 hover:shadow transition active:scale-95"
+                      className="ml-auto inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg bg-gradient-to-r from-slate-900 to-indigo-950 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:from-slate-800 hover:to-indigo-900 hover:shadow transition active:scale-95 cursor-pointer"
                     >
-                      <Eye className="h-3 w-3 text-indigo-300" />
+                      <Eye className="h-3 w-3 text-indigo-300 shrink-0" />
                       <span>Monitor Live &amp; Grade</span>
                     </button>
                   </div>
@@ -1956,7 +2079,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             {customTools.map((tool) => (
               <div
                 key={tool.id}
@@ -2343,7 +2466,8 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
               <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredSectorTools.map((tool) => {
-                  const active = tool.isCustom
+                  const isCustom = isCustomToolItem(tool);
+                  const active = isCustom
                     ? form.toolType === "custom-oss-tool" && form.externalToolUrl === tool.embedUrl
                     : form.toolType === tool.id;
                   return (
@@ -2351,7 +2475,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       key={tool.id}
                       type="button"
                       onClick={() => {
-                        if (tool.isCustom) {
+                        if (isCustom) {
                           setForm((prev) => ({
                             ...prev,
                             toolType: "custom-oss-tool",
@@ -2484,21 +2608,22 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Work Date</label>
-                <input
-                  type="date"
+                <AdminDatePicker
                   value={form.workDate}
-                  onChange={(e) => setForm({ ...form, workDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  onChange={(val) => setForm({ ...form, workDate: val })}
+                  popupAlign="match"
+                  buttonClassName="py-2"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
-                <input
-                  type="datetime-local"
+                <AdminDatePicker
                   value={form.dueDate}
-                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  onChange={(val) => setForm({ ...form, dueDate: val })}
+                  includeTime
+                  popupAlign="match"
+                  buttonClassName="py-2"
                 />
               </div>
 
@@ -2513,6 +2638,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                     placeholder="https://..."
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
+                  {formUrlEmbedNotice && (
+                    <p className="mt-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      {formUrlEmbedNotice}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -2520,11 +2650,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Task Summary *</label>
                 <textarea
                   required
-                  rows={2}
+                  rows={3}
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   placeholder="Brief summary of this weekly task..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  style={{ height: "auto" }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed resize-y"
                 />
               </div>
 
@@ -2533,11 +2664,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
                   Assignment Guidelines &amp; Requirements
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={form.instructions}
                   onChange={(e) => setForm({ ...form, instructions: e.target.value })}
                   placeholder="Step-by-step instructions, expected deliverables, and evaluation criteria..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  style={{ height: "auto" }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed resize-y"
                 />
               </div>
 
@@ -2548,10 +2680,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       Starter Code (preloaded inside student&apos;s compiler)
                     </label>
                     <textarea
-                      rows={5}
+                      rows={10}
                       value={form.starterCode}
                       onChange={(e) => setForm({ ...form, starterCode: e.target.value })}
-                      className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-slate-100"
+                      style={{ minHeight: "220px", height: "220px" }}
+                      className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100 resize-y"
                     />
                   </div>
                   {selectedToolMeta.mode === "code" && (
@@ -2560,11 +2693,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         Expected Program Output (optional — enables automatic output check)
                       </label>
                       <textarea
-                        rows={2}
+                        rows={3}
                         value={form.expectedOutput}
                         onChange={(e) => setForm({ ...form, expectedOutput: e.target.value })}
                         placeholder="Exact expected stdout..."
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                        style={{ height: "auto" }}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs leading-relaxed resize-y"
                       />
                     </div>
                   )}

@@ -108,11 +108,17 @@ const Applications = () => {
                 <p className="flex items-center">
                   <FontAwesomeIcon icon={faIndianRupeeSign} className="mr-2 w-4" />
                   {internship.internshipType === "STIPEND"
-                    ? `${internship.compensationDetails?.amount || 'N/A'} ${internship.compensationDetails?.currency || ''} per ${internship.compensationDetails?.frequency?.toLowerCase() || 'month'}`
+                    ? `${internship.compensationDetails?.amount || 'N/A'}${
+                        internship.compensationDetails?.currency &&
+                        internship.compensationDetails.currency !== 'INR' &&
+                        internship.compensationDetails.currency !== '₹'
+                          ? ` ${internship.compensationDetails.currency}`
+                          : ''
+                      } per ${internship.compensationDetails?.frequency?.toLowerCase().replace(/_/g, ' ') || 'month'}`
                     : internship.internshipType === "FREE"
                     ? "Unpaid / Free"
                     : internship.internshipType === "PAID"
-                    ? `Student Pays: ₹${internship.compensationDetails?.amount || 'N/A'}${internship.compensationDetails?.currency && internship.compensationDetails?.currency !== 'INR' && internship.compensationDetails?.currency !== '₹' ? ` ${internship.compensationDetails.currency}` : ''}`.trim()
+                    ? `Student Pays: ${String(internship.compensationDetails?.amount || 'N/A').replace(/^[₹\s]+/, '')}${internship.compensationDetails?.currency && internship.compensationDetails?.currency !== 'INR' && internship.compensationDetails?.currency !== '₹' ? ` ${internship.compensationDetails.currency}` : ''}`.trim()
                     : "N/A"}
                 </p>
                 <p className="flex items-center font-medium">

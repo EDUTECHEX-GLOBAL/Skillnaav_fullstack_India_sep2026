@@ -35,11 +35,22 @@ const checkEmailExists = asyncHandler(async (req, res) => {
     throw new Error("Invalid email address.");
   }
 
-  const partnerExists = await Partnerwebapp.findOne({ email });
-  const userExists = await Userwebapp.findOne({ email });
-  const schoolAdminExists = await SchoolAdmin.findOne({ email });
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
-  res.json({ exists: !!partnerExists || !!userExists || !!schoolAdminExists });
+  const partnerExists = await Partnerwebapp.findOne({ email: emailRegex });
+  const userExists = await Userwebapp.findOne({ email: emailRegex });
+  const schoolAdminExists = await SchoolAdmin.findOne({ email: emailRegex });
+
+  const exists = !!partnerExists || !!userExists || !!schoolAdminExists;
+  let message = "";
+  if (partnerExists) {
+    message = "Email already registered.";
+  } else if (userExists || schoolAdminExists) {
+    message = "Email already registered with another account type.";
+  }
+
+  res.json({ exists, message });
 });
 
 // Send OTP for partner signup
@@ -51,12 +62,19 @@ const sendPartnerVerificationCode = asyncHandler(async (req, res) => {
     throw new Error("Invalid email address. Please provide an email with a valid domain.");
   }
 
-  const existing = await Partnerwebapp.findOne({ email });
-  const existingUser = await Userwebapp.findOne({ email });
-  const existingSchoolAdmin = await SchoolAdmin.findOne({ email });
-  if (existing || existingUser || existingSchoolAdmin) {
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+
+  const existing = await Partnerwebapp.findOne({ email: emailRegex });
+  const existingUser = await Userwebapp.findOne({ email: emailRegex });
+  const existingSchoolAdmin = await SchoolAdmin.findOne({ email: emailRegex });
+  if (existing) {
     res.status(400);
     throw new Error("Email already registered.");
+  }
+  if (existingUser || existingSchoolAdmin) {
+    res.status(400);
+    throw new Error("Email already registered with another account type.");
   }
 
   const otp = generateOTP();
@@ -152,12 +170,18 @@ const registerPartner = asyncHandler(async (req, res) => {
   }
 
   // 4. Check if email is already registered
-  const existingPartner = await Partnerwebapp.findOne({ email });
-  const existingUser = await Userwebapp.findOne({ email });
-  const existingSchoolAdmin = await SchoolAdmin.findOne({ email });
-  if (existingPartner || existingUser || existingSchoolAdmin) {
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const existingPartner = await Partnerwebapp.findOne({ email: emailRegex });
+  const existingUser = await Userwebapp.findOne({ email: emailRegex });
+  const existingSchoolAdmin = await SchoolAdmin.findOne({ email: emailRegex });
+  if (existingPartner) {
     res.status(400);
     throw new Error("Email already registered.");
+  }
+  if (existingUser || existingSchoolAdmin) {
+    res.status(400);
+    throw new Error("Email already registered with another account type.");
   }
 
   // 5. Create new partner
@@ -207,9 +231,11 @@ const googleAuthPartner = asyncHandler(async (req, res) => {
 
   const payload = ticket.getPayload();
   const { sub: googleId, email, name, picture } = payload;
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
   // 2. Check if partner already exists
-  let partner = await Partnerwebapp.findOne({ email });
+  let partner = await Partnerwebapp.findOne({ email: emailRegex });
 
   if (partner) {
     // 2a. Existing partner — update googleId if not already set
@@ -240,8 +266,8 @@ const googleAuthPartner = asyncHandler(async (req, res) => {
   }
 
   // 2b. If partner does not exist, check other collections
-  const userExists = await Userwebapp.findOne({ email });
-  const schoolAdminExists = await SchoolAdmin.findOne({ email });
+  const userExists = await Userwebapp.findOne({ email: emailRegex });
+  const schoolAdminExists = await SchoolAdmin.findOne({ email: emailRegex });
   if (userExists || schoolAdminExists) {
     res.status(400);
     throw new Error("Email already registered with another account type.");

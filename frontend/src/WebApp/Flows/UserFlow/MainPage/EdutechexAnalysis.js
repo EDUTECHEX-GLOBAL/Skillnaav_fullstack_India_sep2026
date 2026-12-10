@@ -261,17 +261,29 @@ const SkillAnalysis = ({ job, onClose }) => {
   };
 
   /* ───────── UI ───────── */
+  const isModal = Boolean(onClose);
+
   return (
-    // Remove "items-center justify-center min-h-screen bg-gray-100 p-6" add "w-full h-full" for remove the extra back white background - 07-08-2026
-    <div className="flex flex-col items-center w-full h-full">
-      {/*Remove max-w-3xl - 07-08-2026 */}
-      <div className="relative w-full bg-white shadow-lg rounded-lg overflow-hidden">
+    <div
+      className={
+        isModal
+          ? "flex flex-col w-full h-full min-h-0"
+          : "flex flex-col items-center justify-center min-h-screen w-full bg-gray-100/60 p-0 sm:p-4 md:p-6"
+      }
+    >
+      <div
+        className={
+          isModal
+            ? "relative w-full h-full flex flex-col bg-white overflow-hidden"
+            : "relative w-full max-w-3xl bg-white shadow-xl sm:rounded-2xl overflow-hidden flex flex-col h-screen sm:h-[85vh] sm:max-h-[720px]"
+        }
+      >
         {/* Header with Close Button */}
-        <div className="bg-blue-600 p-6 relative">
-          <h2 className="text-2xl font-bold text-white">
+        <div className="bg-blue-600 p-4 sm:p-6 relative shrink-0">
+          <h2 className="text-xl sm:text-2xl font-bold text-white">
             💬 AI Skill Analysis Chat
           </h2>
-          <p className="text-sm text-blue-200">
+          <p className="text-xs sm:text-sm text-blue-200 mt-0.5">
             Upload your resume and analyze your skills for the job.
           </p>
 
@@ -280,7 +292,7 @@ const SkillAnalysis = ({ job, onClose }) => {
               if (onClose) onClose();
               else navigate("/user-main-page");
             }}
-            className="absolute top-4 right-4 text-white text-lg hover:text-gray-300"
+            className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 text-white text-lg hover:text-gray-200 cursor-pointer p-1"
             aria-label="Close"
           >
             <FaTimes />
@@ -288,7 +300,7 @@ const SkillAnalysis = ({ job, onClose }) => {
         </div>
 
         {/* Chat Messages */}
-        <div className="h-96 overflow-y-auto p-6 bg-gray-50">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 bg-gray-50">
           {messages.map((msg, index) => (
             <div
               key={index}
@@ -297,7 +309,7 @@ const SkillAnalysis = ({ job, onClose }) => {
               } mb-4`}
             >
               <div
-                className={`p-4 max-w-md rounded-lg text-sm ${
+                className={`p-3.5 sm:p-4 max-w-[85%] sm:max-w-md rounded-xl text-sm ${
                   msg.sender === "user"
                     ? "bg-blue-600 text-white"
                     : "bg-gray-200 text-gray-800"
@@ -319,9 +331,9 @@ const SkillAnalysis = ({ job, onClose }) => {
 
         {/* File Upload */}
         {step === 1 && !loading && (
-          <div className="p-6 border-t border-gray-200">
+          <div className="p-4 sm:p-6 border-t border-gray-200 shrink-0 bg-white">
             <button
-              className="w-full bg-blue-600 text-white px-6 py-3 rounded-lg flex items-center justify-center gap-2 hover:bg-blue-700 transition-all"
+              className="w-full bg-blue-600 text-white px-5 py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-blue-700 transition-all font-semibold text-sm sm:text-base shadow-sm cursor-pointer"
               onClick={() => fileInputRef.current.click()}
               disabled={loading}
               aria-label="Upload Resume"
@@ -341,10 +353,10 @@ const SkillAnalysis = ({ job, onClose }) => {
 
         {/* Input Fields */}
         {step === 2 && !job && !loading && (
-          <div className="p-6 border-t border-gray-200">
+          <div className="p-4 sm:p-6 border-t border-gray-200 shrink-0 bg-white">
             <input
               type="text"
-              className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
               placeholder="Enter job description..."
               onKeyDown={(e) =>
                 e.key === "Enter" && handleUserInput(e.target.value)
@@ -356,10 +368,10 @@ const SkillAnalysis = ({ job, onClose }) => {
         )}
 
         {step === 3 && !job && !loading && (
-          <div className="p-6 border-t border-gray-200">
+          <div className="p-4 sm:p-6 border-t border-gray-200 shrink-0 bg-white">
             <input
               type="text"
-              className="w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
               placeholder="Enter required skills..."
               onKeyDown={(e) =>
                 e.key === "Enter" && handleUserInput(e.target.value)
@@ -372,10 +384,10 @@ const SkillAnalysis = ({ job, onClose }) => {
 
         {/* Analyze Button */}
         {step === 4 && !job && (
-          <div className="p-6 border-t border-gray-200">
+          <div className="p-4 sm:p-6 border-t border-gray-200 shrink-0 bg-white">
             <button
               onClick={() => analyzeSkills()}
-              className="w-full bg-blue-600 text-white px-6 py-3 rounded-lg flex items-center justify-center gap-2 hover:bg-blue-700 transition-all"
+              className="w-full bg-blue-600 text-white px-5 py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-blue-700 transition-all font-semibold text-sm sm:text-base shadow-sm cursor-pointer"
               disabled={loading}
               aria-label="Analyze Skills"
             >
@@ -394,9 +406,9 @@ const SkillAnalysis = ({ job, onClose }) => {
 
         {/* Loading indicator */}
         {loading && (
-          <div className="p-6 border-t border-gray-200 text-center">
-            <FaSpinner className="animate-spin inline-block mr-2" />
-            <span>Analyzing your skills. Please wait...</span>
+          <div className="p-4 sm:p-6 border-t border-gray-200 text-center shrink-0 bg-white">
+            <FaSpinner className="animate-spin inline-block mr-2 text-blue-600" />
+            <span className="text-sm text-gray-700 font-medium">Analyzing your skills. Please wait...</span>
           </div>
         )}
       </div>

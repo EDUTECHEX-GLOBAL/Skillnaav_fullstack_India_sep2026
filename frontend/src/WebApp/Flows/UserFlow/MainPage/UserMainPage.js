@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Skeleton, Modal } from "antd";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Skeleton } from "antd";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
@@ -115,14 +115,17 @@ const UserMainPageContent = () => {
           profileRes.data.isB2B
         );
 
-        const reverifyRequested = !!consentRes.data?.data?.reverificationRequested;
+        const reverifyRequested =
+          !!consentRes.data?.data?.reverificationRequested &&
+          !profileRes.data.adminApproved;
 
         // School admin students are enrolled directly by their institution and go directly to the homepage
         if (isSchoolAdminStudent) {
           setIsApproved(true);
+          setShowReverifyModal(false);
         } else {
-          setIsApproved(reverifyRequested ? false : profileRes.data.adminApproved);
-          if (reverifyRequested) setShowReverifyModal(true);
+          setIsApproved(reverifyRequested ? false : !!profileRes.data.adminApproved);
+          setShowReverifyModal(reverifyRequested);
         }
 
         const openTab = searchParams.get("openTab");
@@ -142,6 +145,49 @@ const UserMainPageContent = () => {
     };
     fetchUserInfo();
   }, [navigate]);
+
+  // Refresh approval status automatically while awaiting admin approval
+  const refreshApprovalStatus = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("userToken") || sessionStorage.getItem("userToken");
+      if (!token) return;
+      const [profileRes, consentRes] = await Promise.all([
+        axios.get("/api/users/profile", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        axios.get("/api/user-age-gate-consent", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      ]);
+      setUserInfo(profileRes.data);
+      const isSchoolAdminStudent = !!(
+        profileRes.data.schoolAdmin ||
+        profileRes.data.schoolAdminId ||
+        profileRes.data.isB2B
+      );
+      if (isSchoolAdminStudent) {
+        setIsApproved(true);
+        setShowReverifyModal(false);
+        return;
+      }
+      const reverifyRequested =
+        !!consentRes.data?.data?.reverificationRequested &&
+        !profileRes.data.adminApproved;
+      setIsApproved(reverifyRequested ? false : !!profileRes.data.adminApproved);
+      setShowReverifyModal(reverifyRequested);
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    if (loading || isApproved) return;
+    const onFocus = () => refreshApprovalStatus();
+    window.addEventListener("focus", onFocus);
+    const interval = setInterval(refreshApprovalStatus, 15000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      clearInterval(interval);
+    };
+  }, [loading, isApproved, refreshApprovalStatus]);
 
   useEffect(() => {
     if (!userInfo || userInfo.isPremium || (userInfo.planType && userInfo.planType !== "Free") || userInfo.isB2B || userInfo.schoolAdmin || popupDismissed) return;
@@ -191,7 +237,7 @@ const UserMainPageContent = () => {
 
   return (
     <>
-      <div className="flex flex-col h-screen font-poppins bg-gray-50">
+      <div className="flex flex-col h-screen w-full max-w-full overflow-x-hidden font-poppins bg-gray-50">
         {/* Navbar */}
         <Navbar
           onToggleSidebar={handleToggleSidebar}
@@ -200,7 +246,7 @@ const UserMainPageContent = () => {
         />
 
         {/* Layout: Sidebar + Content */}
-        <div className="flex flex-1 overflow-hidden relative">
+        <div className="flex flex-1 min-w-0 overflow-hidden relative">
 
           {/* Sidebar */}
           <Sidebar
@@ -229,8 +275,8 @@ const UserMainPageContent = () => {
           {/* Main content */}
          <main
   id="main-scroll-container"
-  className={`flex-1 p-4 relative ${
-    !isApproved ? 'overflow-hidden' : 'overflow-y-auto'
+  className={`flex-1 min-w-0 p-3 sm:p-4 relative ${
+    !isApproved ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'
   }`}
 >
             {/* Blur + block when not approved */}
@@ -279,9 +325,13 @@ const UserMainPageContent = () => {
       )}
 
       {/* Reverify Modal */}
-      <Modal open={showReverifyModal} footer={null} closable={false} centered>
-        <UserAgeGateConsent onComplete={handleReverifyComplete} saving={reverifySaving} />
-      </Modal>
+      <UserAgeGateConsent
+        open={showReverifyModal}
+        mode="REVERIFY_OVER18"
+        userEmail={userInfo?.email || ""}
+        onComplete={handleReverifyComplete}
+        saving={reverifySaving}
+      />
 
       {/* Chatbot widget */}
       {selectedTab !== "assessment" && (

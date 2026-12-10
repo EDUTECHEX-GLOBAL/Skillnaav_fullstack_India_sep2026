@@ -2,6 +2,14 @@ import React, { useState, useEffect } from "react";
 import axios from "../../../../api/axiosInstance";
 import { toast } from "react-toastify";
 
+const getTodayLocalISO = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 const BulkSendOffer = ({ selectedStudents: rawStudents, internshipId, onCancel, onSuccess }) => {
   // Guard: filter out any undefined/null entries that .find() may have injected
   const selectedStudents = (rawStudents || []).filter(Boolean);
@@ -12,6 +20,7 @@ const BulkSendOffer = ({ selectedStudents: rawStudents, internshipId, onCancel, 
   const [error, setError] = useState(null);
   const [internship, setInternship] = useState(null);
   const partnerId = localStorage.getItem("partnerId");
+  const todayStr = getTodayLocalISO();
 
   useEffect(() => {
     const fetchInternship = async () => {
@@ -22,7 +31,11 @@ const BulkSendOffer = ({ selectedStudents: rawStudents, internshipId, onCancel, 
         const data = res.data;
         setInternship(data);
         setPosition(data.jobTitle || "");
-        setJoiningDate(data.startDate ? new Date(data.startDate).toISOString().split("T")[0] : "");
+        const rawStart = data.startDate
+          ? new Date(data.startDate).toISOString().split("T")[0]
+          : "";
+        const currentToday = getTodayLocalISO();
+        setJoiningDate(rawStart && rawStart >= currentToday ? rawStart : currentToday);
       } catch (err) {
         console.error("Error loading internship:", err);
       }
@@ -70,6 +83,12 @@ const BulkSendOffer = ({ selectedStudents: rawStudents, internshipId, onCancel, 
   const handleSendBulk = async () => {
     if (!joiningDate) {
       setError("Please select a joining date");
+      return;
+    }
+    if (joiningDate < getTodayLocalISO()) {
+      const msg = "Joining date cannot be in the past. Please select today or a future date.";
+      setError(msg);
+      toast.error(msg);
       return;
     }
     setIsSending(true);
@@ -133,10 +152,27 @@ const BulkSendOffer = ({ selectedStudents: rawStudents, internshipId, onCancel, 
         <input
           type="date"
           value={joiningDate}
-          onChange={(e) => setJoiningDate(e.target.value)}
-          className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-          min={new Date().toISOString().split("T")[0]}
+          onChange={(e) => {
+            const val = e.target.value;
+            setJoiningDate(val);
+            if (val && val < todayStr) {
+              setError("Joining date cannot be in the past. Please select today or a future date.");
+            } else if (error && error.includes("past")) {
+              setError(null);
+            }
+          }}
+          className={`w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
+            joiningDate && joiningDate < todayStr
+              ? "border-red-400 focus:ring-red-400"
+              : "focus:ring-blue-400"
+          }`}
+          min={todayStr}
         />
+        {joiningDate && joiningDate < todayStr && (
+          <p className="text-xs text-red-500 mt-1">
+            Joining date cannot be in the past.
+          </p>
+        )}
       </div>
 
       {error && <div className="text-red-600 mb-4 text-sm bg-red-50 p-2 rounded">{error}</div>}

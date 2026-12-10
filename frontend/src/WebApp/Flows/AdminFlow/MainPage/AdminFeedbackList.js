@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "../../../../api/axiosInstance";
 import { AiOutlineLeft, AiOutlineRight } from "react-icons/ai";
+import AdminDatePicker from "../../../../pages/Admin/AdminDatePicker";
 
 export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
   const [items, setItems] = useState([]);
@@ -17,6 +18,16 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionLoading, setActionLoading] = useState(false);
+  const [noticeModal, setNoticeModal] = useState(null);
+
+  useEffect(() => {
+    if (!noticeModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setNoticeModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [noticeModal]);
 
   useEffect(() => {
     fetchList();
@@ -38,7 +49,7 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
   function humanizeKey(key) {
     if (!key) return "";
     return key
-      .replace(/([a-z])([A-Z])/g, "₹1 ₹2")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
       .replace(/[_-]+/g, " ")
       .toLowerCase()
       .trim()
@@ -156,7 +167,11 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
       }
     } catch (err) {
       console.error("Failed to fetch feedback list", err);
-      alert("Could not load feedback list. Check backend or network.");
+      setNoticeModal({
+        variant: "error",
+        title: "Failed to Load Feedback",
+        message: "Could not load feedback list. Check backend or network.",
+      });
     } finally {
       setLoading(false);
     }
@@ -181,7 +196,11 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error("CSV export failed", err);
-      alert("Export failed");
+      setNoticeModal({
+        variant: "error",
+        title: "Export Failed",
+        message: "Failed to export feedback CSV. Please try again.",
+      });
     }
   };
 
@@ -213,9 +232,12 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
     } catch (err) {
       console.error("PDF download failed", err);
       if (!navigator.onLine) {
-        alert(
-          "You appear to be offline. Check your network connection and try again.",
-        );
+        setNoticeModal({
+          variant: "error",
+          title: "Network Offline",
+          message:
+            "You appear to be offline. Check your network connection and try again.",
+        });
         return;
       }
       const msg = err?.response?.status
@@ -224,7 +246,11 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
             err?.message?.includes("Network Error")
           ? "Unable to reach backend server. Is the backend running?"
           : "Failed to download PDF. Check server logs or the network tab.";
-      alert(msg);
+      setNoticeModal({
+        variant: "error",
+        title: "PDF Download Failed",
+        message: msg,
+      });
     }
   };
 
@@ -244,7 +270,11 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
       }
     } catch (err) {
       console.error("mark status failed", err);
-      alert("Could not update status");
+      setNoticeModal({
+        variant: "error",
+        title: "Update Failed",
+        message: "Could not update status",
+      });
     } finally {
       setActionLoading(false);
     }
@@ -312,7 +342,7 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
   return (
     <div className="min-h-screen bg-gray-50 p-4 font-poppins">
       {/* Main Container */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
         {/* Header Section */}
         <div className="p-6 border-b border-gray-200">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -402,23 +432,24 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
               ]}
             />
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 lg:col-span-2">
               <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">
                 Date Range
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
-                {/*Add "!mt-0" for both inputs of date range for alignment - 06-08-2026 */}
-                <input
-                  type="date"
+                <AdminDatePicker
                   value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className="!mt-0 w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                  onChange={(val) => setFromDate(val)}
+                  placeholder="From (dd-mm-yyyy)"
+                  popupAlign="left"
+                  buttonClassName="!p-2.5 !text-sm !border-gray-300"
                 />
-                <input
-                  type="date"
+                <AdminDatePicker
                   value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className="!mt-0 w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                  onChange={(val) => setToDate(val)}
+                  placeholder="To (dd-mm-yyyy)"
+                  popupAlign="right"
+                  buttonClassName="!p-2.5 !text-sm !border-gray-300"
                 />
               </div>
             </div>
@@ -841,11 +872,64 @@ export default function AdminFeedbackList({ flow: initialFlowProp } = {}) {
               </h4>
               <InternalNoteEditor
                 feedback={selected}
-                onSaved={() => {
+                onNotify={setNoticeModal}
+                onSaved={(savedNote) => {
+                  setSelected((prev) =>
+                    prev ? { ...prev, note: savedNote, status: "in_review" } : prev
+                  );
                   setRefreshKey((k) => k + 1);
                 }}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Notification Modal */}
+      {noticeModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setNoticeModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="feedback-notice-title"
+            className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-gray-100 p-6 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full ${
+                noticeModal.variant === "success"
+                  ? "bg-emerald-50 text-emerald-600"
+                  : "bg-red-50 text-red-600"
+              }`}
+            >
+              {noticeModal.variant === "success" ? (
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              ) : (
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86l-7.1 12.29A2 2 0 004.92 19h14.16a2 2 0 001.73-2.85l-7.1-12.29a2 2 0 00-3.42 0z" />
+                </svg>
+              )}
+            </div>
+            <h4 id="feedback-notice-title" className="text-base font-semibold text-gray-900">
+              {noticeModal.title}
+            </h4>
+            <p className="mt-1.5 text-sm text-gray-600">{noticeModal.message}</p>
+            <button
+              type="button"
+              onClick={() => setNoticeModal(null)}
+              className={`mt-5 w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
+                noticeModal.variant === "success"
+                  ? "bg-blue-600 hover:bg-blue-700"
+                  : "bg-red-600 hover:bg-red-700"
+              }`}
+            >
+              OK
+            </button>
           </div>
         </div>
       )}
@@ -880,7 +964,7 @@ function Spinner() {
   );
 }
 
-function InternalNoteEditor({ feedback, onSaved }) {
+function InternalNoteEditor({ feedback, onSaved, onNotify }) {
   const [note, setNote] = useState(feedback?.note || "");
   const [loading, setLoading] = useState(false);
 
@@ -895,11 +979,19 @@ function InternalNoteEditor({ feedback, onSaved }) {
         note,
         status: "in_review",
       });
-      alert("Saved");
-      onSaved && onSaved();
+      onNotify?.({
+        variant: "success",
+        title: "Saved",
+        message: "Internal note saved successfully.",
+      });
+      onSaved && onSaved(note);
     } catch (err) {
       console.error("save note failed", err);
-      alert("Could not save note");
+      onNotify?.({
+        variant: "error",
+        title: "Save Failed",
+        message: "Could not save note",
+      });
     } finally {
       setLoading(false);
     }

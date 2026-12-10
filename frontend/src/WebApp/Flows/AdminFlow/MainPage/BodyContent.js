@@ -31,6 +31,7 @@ import SchoolAdminSupport from "./Schooladminsupport";       // ✅ NEW
 import { PlatformConfigSettings } from "./Settings/PlatformConfigSettings";
 import { AdminRolesSettings } from "./Settings/AdminRolesSettings";
 import { SecuritySettings } from "./Settings/SecuritySettings";
+import AdminNotifications from "./AdminNotifications";
 
 const BodyContent = () => {
   const { selectedTab } = useTabContext();
@@ -39,6 +40,9 @@ const BodyContent = () => {
     switch (selectedTab) {
       case "home":
         return <Dashboard />;
+
+      case "notifications":
+        return <AdminNotifications />;
 
       case "user-management":
         return <UserManagement />;

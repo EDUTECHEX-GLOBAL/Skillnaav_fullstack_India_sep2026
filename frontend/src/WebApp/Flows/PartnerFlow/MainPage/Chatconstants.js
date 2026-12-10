@@ -80,7 +80,10 @@ export const msgReducer = (s, a) => {
         paging: false,
         list: [...(a.data || []), ...filteredOptimistic],
         totalPages: a.totalPages || 1,
-        totalCount: a.totalCount || (a.data || []).length,
+        totalCount:
+          (a.totalPages || 1) <= 1
+            ? (a.data || []).length + filteredOptimistic.length
+            : a.totalCount || (a.data || []).length + filteredOptimistic.length,
       };
     }
     case "FETCH_ERROR":   return { ...s, loading: false, paging: false, list: [] };
@@ -92,8 +95,8 @@ export const msgReducer = (s, a) => {
       if (exists) return s;
       return { ...s, list: [...(s.list || []), a.msg], totalCount: (s.totalCount || 0) + 1 };
     }
-    case "REPLACE_LAST":  return { ...s, list: [...s.list.slice(0, -1), a.msg], totalCount: s.totalCount + 1 };
-    case "REMOVE":        return { ...s, list: s.list.filter((m) => m._id !== a.id) };
+    case "REPLACE_LAST":  return { ...s, list: [...s.list.slice(0, -1), a.msg] };
+    case "REMOVE":        return { ...s, list: s.list.filter((m) => m._id !== a.id), totalCount: Math.max(0, (s.totalCount || 1) - 1) };
     case "RESET":         return { ...msgInitial };
     default:              return s;
   }
@@ -112,7 +115,7 @@ export const S = {
   headerMeta: { flex: 1, minWidth: 0, overflow: "hidden" },
   headerTitle: { margin: 0, fontWeight: 700, fontSize: 14, color: "#0F172A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   headerSub: { margin: "1px 0 0", fontSize: 11.5, color: "#64748B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  pillRow: { display: "flex", gap: 4, marginTop: 4, flexWrap: "nowrap", overflow: "hidden" },
+  pillRow: { display: "flex", gap: 4, marginTop: 4, flexWrap: "wrap", alignItems: "center" },
   headerRight: { display: "flex", gap: 7, alignItems: "center", flexShrink: 0 },
   msgCount: { background: "#EEF2FF", borderRadius: 999, padding: "4px 9px", flexShrink: 0 },
   msgCountText: { fontSize: 11, color: "#4338CA", fontWeight: 600, whiteSpace: "nowrap" },
@@ -130,6 +133,7 @@ export const S = {
 
 // ─── Pills ────────────────────────────────────────────────────
 export const PAID_PILL = { fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, color: "#166534", background: "#DCFCE7", border: "1px solid #BBF7D0", whiteSpace: "nowrap" };
+export const STIPEND_PILL = { fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, color: "#1D4ED8", background: "#EFF6FF", border: "1px solid #BFDBFE", whiteSpace: "nowrap" };
 export const FREE_PILL = { fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, color: "#92400E", background: "#FEF3C7", border: "1px solid #FDE68A", whiteSpace: "nowrap" };
 export const MODE_PILL = { fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#EEF2FF", color: "#3730A3", border: "1px solid #C7D2FE", whiteSpace: "nowrap" };
 export const ACTIVE_DOT  = { width: 6, height: 6, borderRadius: "50%", background: "#22C55E", display: "inline-block", flexShrink: 0 };

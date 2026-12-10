@@ -1,5 +1,5 @@
 // ─── InternshipsPosted.jsx ────────────────────────────────────────────────────
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import axios from "../../../../api/axiosInstance";
 import Modal from "react-modal";
 import { motion } from "framer-motion";
@@ -8,8 +8,10 @@ import {
   FaClock,
   FaRupeeSign,
   FaCommentDots,
+  FaComments,
   FaSpinner,
   FaDownload,
+  FaTrash,
 } from "react-icons/fa";
 import { AiOutlineLeft, AiOutlineRight } from "react-icons/ai";
 import { format } from "date-fns";
@@ -17,8 +19,20 @@ import jsPDF from "jspdf";
 
 import Edutechexlogo from "../../../../assets/Edutech-logo.png";
 import AdminChatModal from "./AdminChatModal";
+import AdminInternshipQueriesModal from "./AdminInternshipQueriesModal";
 
 Modal.setAppElement("#root");
+
+const INTERNSHIP_MODE_LABELS = {
+  ONLINE: "Online",
+  OFFLINE: "Offline",
+  HYBRID: "Hybrid",
+};
+
+const formatInternshipMode = (mode) => {
+  const key = String(mode || "").trim().toUpperCase();
+  return INTERNSHIP_MODE_LABELS[key] || (mode ? String(mode) : "Not specified");
+};
 
 // ─── Spinner helper ───────────────────────────────────────────────────────────
 const Spinner = ({ size = "w-4 h-4" }) => (
@@ -26,7 +40,7 @@ const Spinner = ({ size = "w-4 h-4" }) => (
 );
 
 // ─── Internship detail overlay ────────────────────────────────────────────────
-const InternshipDetails = ({ internship, onClose }) => {
+const InternshipDetails = ({ internship, onClose, onDelete }) => {
   const [scheduleData, setScheduleData] = useState(null);
   const [, setScheduleLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -320,6 +334,16 @@ const InternshipDetails = ({ internship, onClose }) => {
                       ? "In Review"
                       : "Pending"}
               </span>
+              {onDelete && (
+                <button
+                  onClick={() => onDelete(internship)}
+                  className="px-4 py-1.5 bg-gray-500 hover:bg-gray-600 text-white text-xs font-semibold rounded-full shadow-sm hover:shadow transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                  title="Delete this internship"
+                >
+                  <FaTrash className="w-3 h-3" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           </div>
           <div className="mt-5 flex items-start gap-4">
@@ -362,19 +386,25 @@ const InternshipDetails = ({ internship, onClose }) => {
             <div className="flex items-center gap-3 p-3.5 bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl border border-purple-100/60 shadow-xs">
               <div
                 className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 ${
-                  internship.internshipMode === "ONLINE"
+                  String(internship.internshipMode || "").toUpperCase() === "ONLINE"
                     ? "bg-blue-500 text-white"
+                    : String(internship.internshipMode || "").toUpperCase() === "HYBRID"
+                    ? "bg-purple-500 text-white"
                     : "bg-emerald-500 text-white"
                 }`}
               >
-                {internship.internshipMode === "ONLINE" ? "PC" : "🏢"}
+                {String(internship.internshipMode || "").toUpperCase() === "ONLINE"
+                  ? "PC"
+                  : String(internship.internshipMode || "").toUpperCase() === "HYBRID"
+                  ? "⇄"
+                  : "🏢"}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
                   Mode
                 </p>
-                <p className="text-sm font-bold text-gray-900 capitalize truncate">
-                  {internship.internshipMode?.toLowerCase() || "Not specified"}
+                <p className="text-sm font-bold text-gray-900 truncate">
+                  {formatInternshipMode(internship.internshipMode)}
                 </p>
               </div>
             </div>
@@ -452,6 +482,22 @@ const InternshipDetails = ({ internship, onClose }) => {
               </p>
             </div>
           )}
+
+          {/* Action Footer */}
+          {onDelete && (
+            <div className="mt-8 pt-5 border-t border-gray-100 flex items-center justify-between">
+              <p className="text-xs text-gray-400">
+                Need to remove this posting? You can delete it permanently.
+              </p>
+              <button
+                onClick={() => onDelete(internship)}
+                className="px-5 py-2.5 bg-gray-500 hover:bg-gray-600 text-white font-semibold rounded-xl shadow-sm hover:shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer active:scale-95"
+              >
+                <FaTrash className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            </div>
+          )}
         </div>
       </motion.div>
     </motion.div>
@@ -467,6 +513,22 @@ const PartnerManagement = () => {
   // Chat modal
   const [chatInternship, setChatInternship] = useState(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
+
+  // Student queries/doubts modal
+  const [queriesInternship, setQueriesInternship] = useState(null);
+  const [isQueriesOpen, setIsQueriesOpen] = useState(false);
+  const [adminQueryCounts, setAdminQueryCounts] = useState({});
+
+  const fetchAdminQueryCounts = useCallback(async () => {
+    try {
+      const res = await axios.get("/api/internship-queries/admin/counts");
+      if (res.data?.counts) {
+        setAdminQueryCounts(res.data.counts);
+      }
+    } catch (err) {
+      // ignore
+    }
+  }, []);
 
   // Detail overlay
   const [detailInternship, setDetailInternship] = useState(null);
@@ -504,6 +566,7 @@ const PartnerManagement = () => {
       try {
         const res = await axios.get("/api/interns");
         setInternships(res.data || []);
+        fetchAdminQueryCounts();
       } catch (err) {
         console.error("fetchInternships:", err);
       } finally {
@@ -542,12 +605,41 @@ const PartnerManagement = () => {
       openTargetChat(event?.detail?.internshipId);
     };
 
+    const openTargetDoubts = (internshipId) => {
+      if (!internshipId || !internships.length) return;
+      const target = internships.find(
+        (item) => String(item._id) === String(internshipId),
+      );
+      if (!target) return;
+      setCurrentPage(
+        Math.max(
+          1,
+          Math.ceil((internships.indexOf(target) + 1) / ITEMS_PER_PAGE),
+        ),
+      );
+      setQueriesInternship(target);
+      setIsQueriesOpen(true);
+      sessionStorage.removeItem("adminOpenDoubtsInternshipId");
+    };
+
+    openTargetDoubts(sessionStorage.getItem("adminOpenDoubtsInternshipId"));
+
+    const handleOpenDoubtsEvent = (event) => {
+      openTargetDoubts(event?.detail?.internshipId);
+    };
+
     window.addEventListener("adminOpenInternshipChat", handleOpenChatEvent);
-    return () =>
+    window.addEventListener("adminOpenInternshipDoubts", handleOpenDoubtsEvent);
+    return () => {
       window.removeEventListener(
         "adminOpenInternshipChat",
         handleOpenChatEvent,
       );
+      window.removeEventListener(
+        "adminOpenInternshipDoubts",
+        handleOpenDoubtsEvent,
+      );
+    };
   }, [internships]);
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -661,6 +753,7 @@ const PartnerManagement = () => {
       );
       setIsDeleteModalOpen(false);
       setInternshipToDelete(null);
+      setDetailInternship(null);
     } catch (err) {
       console.error("confirmDelete:", err);
       alert("Error deleting internship. Please try again.");
@@ -951,9 +1044,7 @@ const PartnerManagement = () => {
                   <FaMapMarkerAlt className="w-4 h-4 shrink-0" />
                   <span className="truncate">{internship.location}</span>
                   <span className="ml-auto text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full shrink-0">
-                    {internship.internshipMode === "ONLINE"
-                      ? "Online"
-                      : "Offline"}
+                    {formatInternshipMode(internship.internshipMode)}
                   </span>
                 </div>
 
@@ -974,7 +1065,7 @@ const PartnerManagement = () => {
                     {internship.internshipType === "STIPEND"
                       ? `${internship.compensationDetails?.amount} ${internship.compensationDetails?.currency}/mo`
                       : internship.internshipType === "PAID"
-                        ? `Student Pays: ₹${internship.compensationDetails?.amount || ""}`.trim()
+                        ? `Student Pays: ${internship.compensationDetails?.amount || ""}`.trim()
                         : "Free"}
                   </span>
                 </div>
@@ -1035,6 +1126,29 @@ const PartnerManagement = () => {
                     {internship.adminReviewed ? "Chat ✓" : "Review"}
                   </button>
 
+                  {/* Student Doubts */}
+                  <button
+                    type="button"
+                    style={{ backgroundColor: "#0284c7", color: "#ffffff" }}
+                    className="px-3 py-2.5 rounded-xl font-semibold text-white shadow-md hover:bg-sky-700 transition-all flex items-center justify-center gap-1.5 relative text-xs cursor-pointer active:scale-95"
+                    onClick={() => {
+                      setQueriesInternship(internship);
+                      setIsQueriesOpen(true);
+                    }}
+                    title="View & reply to student doubts for this internship"
+                  >
+                    <FaComments className="text-white text-xs" />
+                    <span className="font-bold text-white">Doubts</span>
+                    {adminQueryCounts[internship._id] > 0 && (
+                      <span
+                        style={{ backgroundColor: "#ef4444", color: "#ffffff" }}
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded-full ml-1"
+                      >
+                        {adminQueryCounts[internship._id]}
+                      </span>
+                    )}
+                  </button>
+
                   {/* Reject */}
                   <button
                     className="px-3 py-2.5 bg-red-500 hover:bg-red-600 text-white font-semibold rounded-xl shadow-sm hover:shadow-md transition-all flex-1 flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -1047,21 +1161,6 @@ const PartnerManagement = () => {
                       </>
                     ) : (
                       "Reject"
-                    )}
-                  </button>
-
-                  {/* Delete */}
-                  <button
-                    className="px-3 py-2.5 bg-gray-500 hover:bg-gray-600 text-white font-semibold rounded-xl shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
-                    onClick={() => handleDeleteClick(internship)}
-                    disabled={!!activeAction}
-                  >
-                    {activeAction === "delete" ? (
-                      <>
-                        <Spinner />
-                      </>
-                    ) : (
-                      "Delete"
                     )}
                   </button>
                 </div>
@@ -1086,6 +1185,7 @@ const PartnerManagement = () => {
         <InternshipDetails
           internship={detailInternship}
           onClose={() => setDetailInternship(null)}
+          onDelete={handleDeleteClick}
         />
       )}
 
@@ -1296,8 +1396,8 @@ const PartnerManagement = () => {
               value={rejectComment}
               onChange={(e) => setRejectComment(e.target.value)}
               disabled={isRejecting}
-              className="w-full border border-gray-300 p-4 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500 resize-none mb-6 text-gray-800 placeholder-gray-500 disabled:opacity-60 disabled:cursor-not-allowed"
-              rows="5"
+              className="textarea-reset min-h-[120px] w-full border border-gray-300 p-4 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500 resize-y mb-6 text-gray-800 placeholder-gray-500 disabled:opacity-60 disabled:cursor-not-allowed"
+              rows={5}
             />
             <div className="flex gap-3">
               <button
@@ -1335,6 +1435,17 @@ const PartnerManagement = () => {
         internship={chatInternship}
         onClose={handleChatClose}
         onReviewedUpdate={handleReviewedUpdate}
+      />
+
+      {/* Student Queries / Doubts Modal */}
+      <AdminInternshipQueriesModal
+        isOpen={isQueriesOpen}
+        internship={queriesInternship}
+        onClose={() => {
+          setIsQueriesOpen(false);
+          setQueriesInternship(null);
+          fetchAdminQueryCounts();
+        }}
       />
     </div>
   );

@@ -25,6 +25,8 @@ const CertificateApprovals = () => {
     certId: null,
   });
   const [adminRemarks, setAdminRemarks] = useState("");
+  const [remarksError, setRemarksError] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   useEffect(() => {
     fetchCertificates();
@@ -44,25 +46,33 @@ const CertificateApprovals = () => {
   };
 
   const handleStatusUpdate = async () => {
+    if (updatingStatus) return;
     if (actionModal.type === "Rejected" && !adminRemarks.trim()) {
-      toast.error("Please provide a reason for rejection.");
+      const msg = "Please provide a reason for rejection.";
+      setRemarksError(msg);
+      toast.error(msg);
       return;
     }
 
+    setRemarksError("");
+    setUpdatingStatus(true);
     try {
       await axios.put(`/api/admin/certificates/${actionModal.certId}/status`, {
         status: actionModal.type,
-        adminRemarks: actionModal.type === "Rejected" ? adminRemarks : "",
+        adminRemarks: actionModal.type === "Rejected" ? adminRemarks.trim() : "",
       });
       toast.success(
         `Certificate ${actionModal.type.toLowerCase()} successfully`,
       );
       setActionModal({ isOpen: false, type: "", certId: null });
       setAdminRemarks("");
+      setRemarksError("");
       fetchCertificates();
     } catch (err) {
       console.error("Error updating status", err);
-      toast.error("Failed to update status");
+      toast.error(err?.response?.data?.message || "Failed to update status");
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -232,13 +242,15 @@ const CertificateApprovals = () => {
                 <div className="mt-auto pt-5 flex gap-3">
                   {cert.status !== "Approved" && (
                     <button
-                      onClick={() =>
+                      onClick={() => {
+                        setAdminRemarks("");
+                        setRemarksError("");
                         setActionModal({
                           isOpen: true,
                           type: "Approved",
                           certId: cert._id,
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-1.5"
                     >
                       <CheckCircle2 size={16} /> Approve
@@ -246,13 +258,15 @@ const CertificateApprovals = () => {
                   )}
                   {cert.status !== "Rejected" && (
                     <button
-                      onClick={() =>
+                      onClick={() => {
+                        setAdminRemarks("");
+                        setRemarksError("");
                         setActionModal({
                           isOpen: true,
                           type: "Rejected",
                           certId: cert._id,
-                        })
-                      }
+                        });
+                      }}
                       className="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-1.5"
                     >
                       <XCircle size={16} /> Reject
@@ -312,27 +326,60 @@ const CertificateApprovals = () => {
                     </label>
                     <textarea
                       value={adminRemarks}
-                      onChange={(e) => setAdminRemarks(e.target.value)}
+                      onChange={(e) => {
+                        setAdminRemarks(e.target.value);
+                        if (remarksError && e.target.value.trim()) {
+                          setRemarksError("");
+                        }
+                      }}
+                      disabled={updatingStatus}
                       placeholder="e.g. Edutechex logo is missing or incorrect size."
-                      className="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none resize-none h-24 bg-slate-50"
+                      className={`textarea-reset w-full border rounded-xl p-3 text-sm outline-none resize-none h-24 bg-slate-50 ${
+                        remarksError
+                          ? "border-rose-500 ring-2 ring-rose-100 focus:border-rose-500"
+                          : "border-slate-300 focus:ring-2 focus:ring-rose-200 focus:border-rose-400"
+                      }`}
                     />
+                    {remarksError && (
+                      <p className="mt-1.5 text-xs font-medium text-rose-600">
+                        {remarksError}
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="flex gap-3 pt-2">
                   <button
+                    type="button"
+                    disabled={updatingStatus}
                     onClick={() => {
                       setActionModal({ isOpen: false, type: "", certId: null });
                       setAdminRemarks("");
+                      setRemarksError("");
                     }}
-                    className="flex-1 px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-medium hover:bg-slate-50 transition-colors"
+                    className="flex-1 px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-medium hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Cancel
                   </button>
                   <button
+                    type="button"
+                    disabled={updatingStatus}
                     onClick={handleStatusUpdate}
-                    className={`flex-1 px-4 py-2.5 text-white rounded-xl font-medium transition-colors ${actionModal.type === "Approved" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}
+                    className={`flex-1 px-4 py-2.5 text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed ${
+                      actionModal.type === "Approved"
+                        ? "bg-emerald-600 hover:bg-emerald-700"
+                        : "bg-rose-600 hover:bg-rose-700"
+                    }`}
                   >
-                    Confirm {actionModal.type}
+                    {updatingStatus && (
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    )}
+                    <span>
+                      {updatingStatus
+                        ? actionModal.type === "Approved"
+                          ? "Approving..."
+                          : "Rejecting..."
+                        : `Confirm ${actionModal.type}`}
+                    </span>
                   </button>
                 </div>
               </div>

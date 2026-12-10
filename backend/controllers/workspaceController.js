@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const asyncHandler = require("express-async-handler");
 const WorkspaceAssignment = require("../models/webapp-models/WorkspaceAssignmentModel");
 const WorkspaceSubmission = require("../models/webapp-models/WorkspaceSubmissionModel");
+const WorkspaceCustomTool = require("../models/webapp-models/WorkspaceCustomToolModel");
 const InternshipPosting = require("../models/webapp-models/internshipPostModel");
 const Application = require("../models/webapp-models/applicationModel");
 const { uploadFile } = require("../utils/multer");
@@ -406,6 +407,37 @@ const getAssignmentById = asyncHandler(async (req, res) => {
   res.json({ success: true, assignment, mySubmission });
 });
 
+const VALID_TOOL_TYPES = new Set(WorkspaceAssignment.schema.path("toolType").enumValues || []);
+const VALID_WORKSPACE_MODES = new Set(WorkspaceAssignment.schema.path("workspaceMode").enumValues || []);
+
+// Normalize custom tool IDs (e.g., Mongo ObjectIds or "custom-*" strings) and workspace modes before saving.
+async function normalizeAssignmentToolFields({ toolType, workspaceMode, externalToolUrl }) {
+  let nextToolType = toolType || workspaceMode || "builtin-cad";
+  let nextWorkspaceMode = workspaceMode || "builtin-cad";
+  let nextExternalToolUrl = externalToolUrl || "";
+
+  if (!VALID_TOOL_TYPES.has(nextToolType)) {
+    if (mongoose.Types.ObjectId.isValid(nextToolType)) {
+      const customDoc = await WorkspaceCustomTool.findById(nextToolType).select("embedUrl").lean();
+      if (customDoc?.embedUrl && !nextExternalToolUrl) {
+        nextExternalToolUrl = customDoc.embedUrl;
+      }
+    }
+    nextToolType = "custom-oss-tool";
+    nextWorkspaceMode = "iframe";
+  }
+
+  if (!VALID_WORKSPACE_MODES.has(nextWorkspaceMode)) {
+    nextWorkspaceMode = nextToolType === "custom-oss-tool" ? "iframe" : "builtin-cad";
+  }
+
+  return {
+    toolType: nextToolType,
+    workspaceMode: nextWorkspaceMode,
+    externalToolUrl: nextExternalToolUrl,
+  };
+}
+
 // @desc    Create a CAD assignment (with optional internship applicant targeting)
 // @route   POST /api/cad/assignments
 const createAssignment = asyncHandler(async (req, res) => {
@@ -479,20 +511,26 @@ const createAssignment = asyncHandler(async (req, res) => {
           ? null
           : req.body.schoolName || null;
 
+  const normalizedTool = await normalizeAssignmentToolFields({
+    toolType,
+    workspaceMode,
+    externalToolUrl,
+  });
+
   const assignment = await WorkspaceAssignment.create({
     title: title.trim(),
     description: description.trim(),
     instructions: instructions || "",
     category: category || "Mechanical CAD",
-    toolType: toolType || workspaceMode || "builtin-cad",
+    toolType: normalizedTool.toolType,
     workDate: workDate ? new Date(workDate) : new Date(),
     starterCode: starterCode || "",
     starterData: starterData || null,
     codeLanguage: codeLanguage || "cpp",
     expectedOutput: expectedOutput || "",
     difficulty: difficulty || "Beginner",
-    workspaceMode: workspaceMode || "builtin-cad",
-    externalToolUrl: externalToolUrl || "",
+    workspaceMode: normalizedTool.workspaceMode,
+    externalToolUrl: normalizedTool.externalToolUrl,
     targetScope: resolvedScope,
     internshipId: resolvedInternshipId,
     internshipTitle: resolvedInternshipTitle,
@@ -506,7 +544,7 @@ const createAssignment = asyncHandler(async (req, res) => {
     },
     schoolName,
     dueDate: dueDate ? new Date(dueDate) : null,
-    allowLateSubmission: allowLateSubmission !== undefined ? Boolean(allowLateSubmission) : true,
+    allowLateSubmission: allowLateSubmission !== undefined ? Boolean(allowLateSubmission) : false,
     maxScore: Number(maxScore) || 100,
     targetSpecs: targetSpecs || { enabled: false },
     rubric: Array.isArray(rubric) && rubric.length > 0 ? rubric : undefined,
@@ -563,6 +601,14 @@ const updateAssignment = asyncHandler(async (req, res) => {
       assignment[field] = req.body[field];
     }
   }
+  const normalizedTool = await normalizeAssignmentToolFields({
+    toolType: assignment.toolType,
+    workspaceMode: assignment.workspaceMode,
+    externalToolUrl: assignment.externalToolUrl,
+  });
+  assignment.toolType = normalizedTool.toolType;
+  assignment.workspaceMode = normalizedTool.workspaceMode;
+  assignment.externalToolUrl = normalizedTool.externalToolUrl;
   await assignment.save();
   res.json({ success: true, assignment });
 });
@@ -956,8 +1002,11 @@ const submitAssignment = asyncHandler(async (req, res) => {
 
   const now = new Date();
   const isLate = Boolean(assignment.dueDate && now > new Date(assignment.dueDate));
-  if (isLate && !assignment.allowLateSubmission) {
-    return res.status(400).json({ success: false, message: "Deadline has passed and late submissions are disabled" });
+  if (isLate) {
+    return res.status(400).json({
+      success: false,
+      message: "Submission deadline has passed. Work cannot be submitted after the due date.",
+    });
   }
 
   const parsed = await processStudentSubmissionPayload(req, assignment);
@@ -1038,11 +1087,13 @@ const submitAssignment = asyncHandler(async (req, res) => {
     }
   }
 
+  const submittedVersionNote =
+    typeof req.body.versionNote === "string" ? req.body.versionNote.trim() : "";
   const nextVersionNum = (submission.versions?.length || 0) + 1;
   submission.versions.push({
     versionNumber: nextVersionNum,
     savedAt: now,
-    note: "Final Submission",
+    note: submittedVersionNote || "Final Submission",
     stlUrl: submission.stlUrl,
     stepUrl: submission.stepUrl,
     nativeUrl: submission.nativeUrl,
@@ -1060,7 +1111,7 @@ const submitAssignment = asyncHandler(async (req, res) => {
   submission.lastAction = "Final Submission";
   submission.submittedAt = now;
   submission.isLate = isLate;
-  appendActivityEntry(submission, "Final Submission", `Snapshot v${nextVersionNum}`);
+  appendActivityEntry(submission, "Final Submission", submittedVersionNote || `Snapshot v${nextVersionNum}`);
 
   await submission.save();
   res.json({ success: true, submission });
@@ -1687,6 +1738,248 @@ const getCompilerHealth = asyncHandler(async (req, res) => {
   });
 });
 
+function formatCustomTool(tool) {
+  const doc = tool && tool.toObject ? tool.toObject() : (tool || {});
+  return {
+    ...doc,
+    id: doc._id?.toString() || doc.id,
+    isCustom: true,
+    mode: "iframe",
+    liveMonitored: false,
+  };
+}
+
+// @desc    List custom tools for logged-in partner / admin / educator
+// @route   GET /api/daily-work/custom-tools (or /api/cad/custom-tools)
+const listCustomTools = asyncHandler(async (req, res) => {
+  const creatorId = req.user?._id || req.user?.id;
+  if (!creatorId) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const tools = await WorkspaceCustomTool.find({ creatorId }).sort({ createdAt: -1 });
+  res.json({
+    success: true,
+    count: tools.length,
+    tools: tools.map(formatCustomTool),
+  });
+});
+
+// @desc    Create custom tool
+// @route   POST /api/daily-work/custom-tools (or /api/cad/custom-tools)
+const createCustomTool = asyncHandler(async (req, res) => {
+  const creatorId = req.user?._id || req.user?.id;
+  if (!creatorId) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const { name, category, embedUrl, license, description, shortLabel, sector } = req.body;
+  if (!name || !embedUrl) {
+    return res.status(400).json({ success: false, message: "Name and embed URL are required" });
+  }
+
+  let creatorModel = "Partnerwebapp";
+  if (req.user?.role === "school-admin" || req.isSchoolAdmin) {
+    creatorModel = "SchoolAdmin";
+  } else if (req.user?.role === "student") {
+    creatorModel = "Userwebapp";
+  }
+
+  const tool = await WorkspaceCustomTool.create({
+    creatorId,
+    creatorModel,
+    name: name.trim(),
+    category: category ? category.trim() : "Custom Lab",
+    embedUrl: embedUrl.trim(),
+    license: license ? license.trim() : "Open Source / Free",
+    description: description ? description.trim() : "",
+    shortLabel: shortLabel ? shortLabel.trim() : "CUSTOM",
+    sector: sector ? sector.trim() : "Custom",
+  });
+
+  res.status(201).json({
+    success: true,
+    tool: formatCustomTool(tool),
+  });
+});
+
+// @desc    Delete custom tool
+// @route   DELETE /api/daily-work/custom-tools/:id (or /api/cad/custom-tools/:id)
+const deleteCustomTool = asyncHandler(async (req, res) => {
+  const creatorId = req.user?._id || req.user?.id;
+  if (!creatorId) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const tool = await WorkspaceCustomTool.findOne({
+    _id: req.params.id,
+    creatorId,
+  });
+
+  if (!tool) {
+    return res.status(404).json({
+      success: false,
+      message: "Custom tool not found or unauthorized",
+    });
+  }
+
+  await tool.deleteOne();
+  res.json({ success: true, message: "Custom tool removed" });
+});
+
+function isPrivateOrLocalHostname(hostname = "") {
+  const lower = String(hostname).toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !lower ||
+    lower === "localhost" ||
+    lower === "::1" ||
+    lower === "0.0.0.0" ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+  const ipv4Match = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+  }
+  if (/^(fc|fd|fe80)/i.test(lower)) return true;
+  return false;
+}
+
+function analyzeFrameHeaders(headers) {
+  if (!headers) return { embeddable: true, reason: "" };
+
+  const xfo = String(headers.get("x-frame-options") || "").trim().toLowerCase();
+  if (xfo.includes("deny") || xfo.includes("sameorigin")) {
+    return {
+      embeddable: false,
+      reason: `Site enforces X-Frame-Options: ${xfo.toUpperCase()}`,
+    };
+  }
+
+  const csp = String(headers.get("content-security-policy") || "");
+  if (csp) {
+    const directives = csp
+      .split(";")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    const frameAncestors = directives.find((d) =>
+      /^frame-ancestors(\s|$)/i.test(d)
+    );
+    if (frameAncestors) {
+      const sources = frameAncestors
+        .replace(/^frame-ancestors/i, "")
+        .trim()
+        .toLowerCase();
+      // Only allow inline framing if wildcard '*' or empty/universal allows external embedding
+      const tokens = sources.split(/\s+/).filter(Boolean);
+      const allowsAny = tokens.includes("*") || tokens.includes("http:") || tokens.includes("https:");
+      if (!allowsAny) {
+        return {
+          embeddable: false,
+          reason: `Site enforces CSP frame-ancestors (${sources || "'none'"})`,
+        };
+      }
+    }
+  }
+
+  return { embeddable: true, reason: "" };
+}
+
+// @desc    Check whether a public external URL permits iframe embedding
+// @route   GET /api/daily-work/check-embed?url=...
+const checkEmbeddability = asyncHandler(async (req, res) => {
+  const rawUrl = String(req.query.url || "").trim();
+  if (!rawUrl) {
+    return res.status(400).json({ success: false, message: "url query param is required" });
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return res.status(400).json({ success: false, message: "Invalid URL format" });
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return res.status(400).json({ success: false, message: "Only http and https URLs are allowed" });
+  }
+
+  const hostname = parsed.hostname;
+  if (isPrivateOrLocalHostname(hostname)) {
+    return res.json({
+      success: true,
+      embeddable: true,
+      skipped: true,
+      hostname,
+      reason: "",
+    });
+  }
+
+  try {
+    let response = await fetch(parsed.toString(), {
+      method: "HEAD",
+      redirect: "follow",
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        "User-Agent": "EduTechEx-Workspace-Check/1.0",
+      },
+    });
+
+    if (response.status === 405 || response.status === 501) {
+      response = await fetch(parsed.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(4500),
+        headers: {
+          "User-Agent": "EduTechEx-Workspace-Check/1.0",
+        },
+      });
+      if (response.body && typeof response.body.cancel === "function") {
+        response.body.cancel().catch(() => {});
+      }
+    }
+
+    const finalHost = (() => {
+      try {
+        return new URL(response.url || parsed.toString()).hostname;
+      } catch {
+        return hostname;
+      }
+    })();
+
+    if (isPrivateOrLocalHostname(finalHost)) {
+      return res.json({
+        success: true,
+        embeddable: false,
+        hostname,
+        reason: "Redirected to restricted host",
+      });
+    }
+
+    const result = analyzeFrameHeaders(response.headers);
+    return res.json({
+      success: true,
+      embeddable: result.embeddable,
+      hostname: finalHost || hostname,
+      reason: result.reason,
+    });
+  } catch {
+    return res.json({
+      success: true,
+      embeddable: true,
+      unknown: true,
+      hostname,
+      reason: "",
+    });
+  }
+});
+
 module.exports = {
   getCadConfig,
   getPartnerInternships,
@@ -1704,5 +1997,9 @@ module.exports = {
   gradeSubmission,
   runCode,
   getCompilerHealth,
+  listCustomTools,
+  createCustomTool,
+  deleteCustomTool,
+  checkEmbeddability,
 };
 

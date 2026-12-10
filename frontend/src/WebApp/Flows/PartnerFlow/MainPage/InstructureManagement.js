@@ -38,6 +38,7 @@ import {
   formatIndianMobile,
   validateIndianPinCode,
   extractIndianPinCodeDigits,
+  validateInstructorAvailability,
 } from "../../../../utils/validators";
 
 /* ─── Shared UI tokens (same format as edit modal) ─── */
@@ -144,6 +145,8 @@ const CustomSelect = forwardRef(({
         name={name}
         value={currentValue || ""}
         required={required}
+        data-custom-required={required ? "true" : undefined}
+        data-field-label={placeholder || name}
         ref={setRefs}
       />
       <button
@@ -292,6 +295,8 @@ const CustomTimeSelect = forwardRef(({
         name={name}
         value={currentValue || ""}
         required={required}
+        data-custom-required={required ? "true" : undefined}
+        data-field-label={placeholder || name}
         ref={setRefs}
       />
       <button
@@ -562,6 +567,7 @@ const InstructureManagement = () => {
   const [editing, setEditing] = useState(null);
   const [qualification, setQualification] = useState("");
   const [teachingMode, setTeachingMode] = useState("");
+  const [teachingModeError, setTeachingModeError] = useState("");
   const [backgroundCheck, setBackgroundCheck] = useState("");
   const [photoPreview, setPhotoPreview] = useState({
     open: false,
@@ -569,12 +575,26 @@ const InstructureManagement = () => {
     alt: "",
   });
   const [otpOpen, setOtpOpen] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
   const [availStart, setAvailStart] = useState("");
   const [availEnd, setAvailEnd] = useState("");
+  const [availDaysCount, setAvailDaysCount] = useState(0);
+  const [availSubmitted, setAvailSubmitted] = useState(false);
   const [otpEmail, setOtpEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [pendingFormData, setPendingFormData] = useState(null);
   const [prefSlots, setPrefSlots] = useState([]);
+
+  const availValidation = useMemo(
+    () =>
+      validateInstructorAvailability({
+        availableDaysCount: availDaysCount,
+        availStart,
+        availEnd,
+        prefSlots,
+      }),
+    [availDaysCount, availStart, availEnd, prefSlots]
+  );
   const [openMenuId, setOpenMenuId] = useState(null);
   const [portalTarget, setPortalTarget] = useState(null);
   const [alertInfo, setAlertInfo] = useState(null);
@@ -720,7 +740,6 @@ const InstructureManagement = () => {
   const stateList = IN_STATES;
   const stateLabel = "State / Union Territory";
   const postalLabel = "PIN Code";
-  const phonePlaceholder = "+91 98765 43210";
   const cityPlaceholder = "e.g., Mumbai";
   const address1Placeholder = "Flat, house no., street address";
 
@@ -824,32 +843,34 @@ const InstructureManagement = () => {
   };
 
   const handleSubmit = async (e) => {
+    e.preventDefault();
     setSubmitting(true);
     const form = e.currentTarget;
     [...form.querySelectorAll('input[name="availableDays"]')].forEach((el) =>
       el.setCustomValidity(""),
     );
     if (!form.checkValidity()) {
-      form.reportValidity();
+      const firstInvalid = form.querySelector(":invalid");
+      const stepEl = firstInvalid?.closest?.("[data-wizard-step]");
+      const targetStep = stepEl ? Number(stepEl.getAttribute("data-wizard-step")) : currentStep;
+      const errText = firstInvalid?.validationMessage || "Please complete all required fields.";
+      if (targetStep && targetStep !== currentStep) {
+        setCurrentStep(targetStep);
+      }
+      document.getElementById("wizard-scroll-container")?.scrollTo(0, 0);
+      showAlert(errText, "error", "Required Field");
+      if (firstInvalid) {
+        requestAnimationFrame(() => {
+          if (typeof firstInvalid.focus === "function") firstInvalid.focus();
+        });
+      }
       setSubmitting(false);
       return;
     }
-    e.preventDefault();
 
     try {
       const fd = new FormData(e.target);
       const availableDays = fd.getAll("availableDays");
-      if (availableDays.length === 0) {
-        const firstBox = e.currentTarget.querySelector(
-          'input[name="availableDays"]',
-        );
-        if (firstBox) {
-          firstBox.setCustomValidity("Select at least one weekday.");
-          firstBox.reportValidity();
-        }
-        setSubmitting(false);
-        return;
-      }
       firstNameRef.current?.setCustomValidity("");
       lastNameRef.current?.setCustomValidity("");
       startRef.current?.setCustomValidity("");
@@ -861,13 +882,22 @@ const InstructureManagement = () => {
       altPhoneRef.current?.setCustomValidity("");
       postalRef.current?.setCustomValidity("");
 
+      const showStep1FieldError = (err, ref) => {
+        setCurrentStep(1);
+        document.getElementById("wizard-scroll-container")?.scrollTo(0, 0);
+        showAlert(err, "error", "Validation Error");
+        requestAnimationFrame(() => {
+          ref.current?.setCustomValidity(err);
+          ref.current?.focus();
+        });
+        setSubmitting(false);
+      };
+
       const fName = (firstName || fd.get("firstName") || "").trim();
       const fnErr = validateName(fName);
       if (fnErr) {
         setFirstNameError(fnErr);
-        firstNameRef.current?.setCustomValidity(fnErr);
-        firstNameRef.current?.reportValidity();
-        setSubmitting(false);
+        showStep1FieldError(fnErr, firstNameRef);
         return;
       }
 
@@ -875,9 +905,7 @@ const InstructureManagement = () => {
       const lnErr = validateName(lName);
       if (lnErr) {
         setLastNameError(lnErr);
-        lastNameRef.current?.setCustomValidity(lnErr);
-        lastNameRef.current?.reportValidity();
-        setSubmitting(false);
+        showStep1FieldError(lnErr, lastNameRef);
         return;
       }
 
@@ -885,107 +913,69 @@ const InstructureManagement = () => {
       if (emailErr) {
         setEmailError(emailErr);
         setEmailSuggestion(getEmailSuggestion(email) || "");
-        emailRef.current?.setCustomValidity(emailErr);
-        emailRef.current?.reportValidity();
-        setSubmitting(false);
+        showStep1FieldError(emailErr, emailRef);
         return;
       }
 
       const pinErr = validateIndianPinCode(postalCode, true);
       if (pinErr) {
         setPostalError(pinErr);
-        postalRef.current?.setCustomValidity(pinErr);
-        postalRef.current?.reportValidity();
-        setSubmitting(false);
+        showStep1FieldError(pinErr, postalRef);
         return;
       }
 
       const pErr = validateIndianMobile(phone, true);
       if (pErr) {
         setPhoneError(pErr);
-        phoneRef.current?.setCustomValidity(pErr);
-        phoneRef.current?.reportValidity();
-        setSubmitting(false);
+        showStep1FieldError(pErr, phoneRef);
         return;
       }
       if (altPhone) {
         const apErr = validateIndianMobile(altPhone, false);
         if (apErr) {
           setAltPhoneError(apErr);
-          altPhoneRef.current?.setCustomValidity(apErr);
-          altPhoneRef.current?.reportValidity();
-          setSubmitting(false);
+          showStep1FieldError(apErr, altPhoneRef);
           return;
         }
         if (phone === altPhone) {
           const dupErr = "Alternate phone cannot be the same as primary mobile number.";
           setAltPhoneError(dupErr);
-          altPhoneRef.current?.setCustomValidity(dupErr);
-          altPhoneRef.current?.reportValidity();
-          setSubmitting(false);
+          showStep1FieldError(dupErr, altPhoneRef);
           return;
         }
       }
 
-      const start = fd.get("availableStart");
-      const end = fd.get("availableEnd");
-      if (start && end && end <= start) {
-        endRef.current?.setCustomValidity("End Time must be AFTER Start Time.");
-        endRef.current?.reportValidity();
+      const tMode = (teachingMode || fd.get("teachingMode") || "").trim();
+      if (!tMode) {
+        setTeachingModeError("Please select a teaching mode.");
+        setCurrentStep(2);
+        document.getElementById("wizard-scroll-container")?.scrollTo(0, 0);
+        showAlert("Please select a teaching mode.", "error", "Required Field");
         setSubmitting(false);
         return;
       }
+
+      const start = fd.get("availableStart") || availStart || "";
+      const end = fd.get("availableEnd") || availEnd || "";
 
       const cleanedSlots = (prefSlots || [])
         .filter((s) => s.start && s.end)
         .map((s) => ({ start: s.start, end: s.end }));
 
-      for (let i = 0; i < cleanedSlots.length; i++) {
-        const s = cleanedSlots[i];
-        if (!(s.start < s.end)) {
-          const endEl = prefEndRefs.current[i];
-          endEl?.setCustomValidity(
-            "End Time must be after Start Time for this slot.",
-          );
-          endEl?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-        if (start && s.start < start) {
-          const stEl = prefStartRefs.current[i];
-          stEl?.setCustomValidity(
-            `Slot ${i + 1}: Start must be on or after overall Start (${start}).`,
-          );
-          stEl?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-        if (end && s.end > end) {
-          const enEl = prefEndRefs.current[i];
-          enEl?.setCustomValidity(
-            `Slot ${i + 1}: End must be on or before overall End (${end}).`,
-          );
-          enEl?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-      }
-
-      const sortedSlots = [...cleanedSlots].sort((a, b) =>
-        a.start.localeCompare(b.start),
-      );
-      for (let i = 1; i < sortedSlots.length; i++) {
-        if (sortedSlots[i].start < sortedSlots[i - 1].end) {
-          const laterStart = sortedSlots[i].start;
-          const laterIdx = cleanedSlots.findIndex(
-            (s) => s.start === laterStart,
-          );
-          const laterEl = prefStartRefs.current[laterIdx];
-          laterEl?.setCustomValidity("Preferable Time Slots cannot overlap.");
-          laterEl?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
+      const availCheck = validateInstructorAvailability({
+        availableDaysCount: availableDays.length,
+        availStart: start,
+        availEnd: end,
+        prefSlots,
+      });
+      if (!availCheck.valid) {
+        setAvailDaysCount(availableDays.length);
+        setAvailSubmitted(true);
+        setCurrentStep(3);
+        document.getElementById("wizard-scroll-container")?.scrollTo(0, 0);
+        showAlert(availCheck.summaryError, "error", "Invalid Availability");
+        setSubmitting(false);
+        return;
       }
 
       const certificates = fd.getAll("certificates");
@@ -1170,6 +1160,7 @@ const InstructureManagement = () => {
                 setStateProv("");
                 setQualification("");
                 setTeachingMode("");
+                setTeachingModeError("");
                 setRateType("");
                 setCurrency("");
                 setBackgroundCheck("");
@@ -1186,6 +1177,11 @@ const InstructureManagement = () => {
                 setFirstNameError("");
                 setLastName("");
                 setLastNameError("");
+                setAvailStart("");
+                setAvailEnd("");
+                setPrefSlots([]);
+                setAvailDaysCount(0);
+                setAvailSubmitted(false);
                 setIsAddOpen(true);
                 setCurrentStep(1);
               }}
@@ -1379,9 +1375,9 @@ const InstructureManagement = () => {
                 </div>
                 
                 <div className="p-4 sm:p-7 overflow-y-auto flex-1 min-h-0 bg-gradient-to-b from-slate-50/70 via-white to-slate-50/60" id="wizard-scroll-container">
-                  <form onSubmit={handleSubmit} className="space-y-7" ref={formRef}>
+                  <form onSubmit={handleSubmit} className="space-y-7" ref={formRef} noValidate>
                     {/* ── Personal & Contact ── */}
-                    <div className={currentStep === 1 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="1" className={currentStep === 1 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Personal & Contact" icon={faEnvelope}>
                         {/* Autofill from Resume */}
                         <div className="col-span-1 md:col-span-3 mb-4 bg-violet-50/50 rounded-2xl border border-violet-100 p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -1754,7 +1750,7 @@ const InstructureManagement = () => {
                     </div>
 
                     {/* ── Professional & Teaching ── */}
-                    <div className={currentStep === 2 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="2" className={currentStep === 2 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Professional & Teaching" icon={faStar}>
                       <Field label="Highest Qualification">
                         <CustomSelect
@@ -1817,7 +1813,11 @@ const InstructureManagement = () => {
                           name="teachingMode"
                           required
                           value={teachingMode}
-                          onChange={(e) => setTeachingMode(e.target.value)}
+                          error={teachingModeError}
+                          onChange={(e) => {
+                            setTeachingMode(e.target.value);
+                            setTeachingModeError("");
+                          }}
                           options={[
                             { value: "", label: "Select" },
                             { value: "Online", label: "Online" },
@@ -1826,6 +1826,11 @@ const InstructureManagement = () => {
                           ]}
                           placeholder="Select Teaching Mode"
                         />
+                        {teachingModeError && (
+                          <p className="text-xs font-medium text-rose-600 mt-1">
+                            {teachingModeError}
+                          </p>
+                        )}
                       </Field>
 
                       <Field label="Short Bio / Summary" span={3}>
@@ -1840,7 +1845,7 @@ const InstructureManagement = () => {
                     </div>
 
                     {/* ── Availability ── */}
-                    <div className={currentStep === 3 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="3" className={currentStep === 3 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Availability" icon={faClock}>
                       <div className="md:col-span-3">
                         <label className={labelCls}>
@@ -1868,14 +1873,10 @@ const InstructureManagement = () => {
                                   const boxes = formEl.querySelectorAll(
                                     'input[name="availableDays"]',
                                   );
-                                  const anyChecked = Array.from(boxes).some(
-                                    (b) => b.checked,
+                                  setAvailDaysCount(
+                                    Array.from(boxes).filter((b) => b.checked).length,
                                   );
                                   boxes.forEach((b) => b.setCustomValidity(""));
-                                  if (!anyChecked)
-                                    e.currentTarget.setCustomValidity(
-                                      "Select at least one weekday.",
-                                    );
                                 }}
                               />
                               <span className="flex h-11 items-center justify-center rounded-xl border-2 border-slate-200 bg-white text-sm font-semibold text-slate-600 shadow-sm transition-all duration-150 peer-checked:bg-gradient-to-r peer-checked:from-cyan-500 peer-checked:to-blue-600 peer-checked:text-white peer-checked:border-blue-500 peer-checked:shadow-md peer-checked:shadow-cyan-200/70 peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-400 hover:border-cyan-300">
@@ -1884,6 +1885,11 @@ const InstructureManagement = () => {
                             </label>
                           ))}
                         </div>
+                        {availSubmitted && availValidation.weekdaysError && (
+                          <p className="text-xs font-medium text-rose-600 mt-1.5">
+                            {availValidation.weekdaysError}
+                          </p>
+                        )}
                       </div>
 
                       <Field label="Start Time (24h)" required>
@@ -1892,6 +1898,7 @@ const InstructureManagement = () => {
                           ref={startRef}
                           required
                           value={availStart}
+                          error={availSubmitted ? availValidation.startError : ""}
                           onChange={(e) => {
                             setAvailStart(e.target.value);
                             startRef.current?.setCustomValidity("");
@@ -1904,6 +1911,11 @@ const InstructureManagement = () => {
                           }}
                           placeholder="--:--"
                         />
+                        {availSubmitted && availValidation.startError && (
+                          <p className="text-xs font-medium text-rose-600 mt-1">
+                            {availValidation.startError}
+                          </p>
+                        )}
                       </Field>
 
                       <Field label="End Time (24h)" required>
@@ -1912,6 +1924,11 @@ const InstructureManagement = () => {
                           ref={endRef}
                           required
                           value={availEnd}
+                          error={
+                            (availSubmitted || (availStart && availEnd))
+                              ? availValidation.endError
+                              : ""
+                          }
                           onChange={(e) => {
                             setAvailEnd(e.target.value);
                             endRef.current?.setCustomValidity("");
@@ -1924,6 +1941,11 @@ const InstructureManagement = () => {
                           }}
                           placeholder="--:--"
                         />
+                        {(availSubmitted || (availStart && availEnd)) && availValidation.endError && (
+                          <p className="text-xs font-medium text-rose-600 mt-1">
+                            {availValidation.endError}
+                          </p>
+                        )}
                       </Field>
 
                       <Field label="Timezone">
@@ -1976,10 +1998,27 @@ const InstructureManagement = () => {
                               click "Add Slot."
                             </div>
                           ) : (
-                            prefSlots.map((s, idx) => (
+                            prefSlots.map((s, idx) => {
+                              const slotErr = availValidation.slotErrors[idx] || {};
+                              const bothFilled = Boolean(s.start && s.end);
+                              const showStartErr = Boolean(
+                                slotErr.start && (bothFilled || availSubmitted),
+                              );
+                              const showEndErr = Boolean(
+                                slotErr.end && (bothFilled || availSubmitted),
+                              );
+                              const slotErrMsg =
+                                (showStartErr ? slotErr.start : "") ||
+                                (showEndErr ? slotErr.end : "");
+
+                              return (
                               <div
                                 key={idx}
-                                className="grid grid-cols-1 md:grid-cols-7 gap-3 items-end bg-gradient-to-r from-white to-cyan-50/50 rounded-2xl p-3 border border-cyan-100 shadow-sm"
+                                className={`grid grid-cols-1 md:grid-cols-7 gap-3 items-end rounded-2xl p-3 border shadow-sm transition-colors ${
+                                  slotErrMsg
+                                    ? "bg-rose-50/50 border-rose-300"
+                                    : "bg-gradient-to-r from-white to-cyan-50/50 border-cyan-100"
+                                }`}
                               >
                                 <div className="md:col-span-3">
                                   <label className={labelCls}>
@@ -1987,6 +2026,7 @@ const InstructureManagement = () => {
                                   </label>
                                   <CustomTimeSelect
                                     value={s.start}
+                                    error={showStartErr ? slotErr.start : ""}
                                     onChange={(e) => {
                                       prefStartRefs.current[
                                         idx
@@ -2013,6 +2053,7 @@ const InstructureManagement = () => {
                                   </label>
                                   <CustomTimeSelect
                                     value={s.end}
+                                    error={showEndErr ? slotErr.end : ""}
                                     onChange={(e) => {
                                       prefEndRefs.current[
                                         idx
@@ -2042,8 +2083,15 @@ const InstructureManagement = () => {
                                     Remove
                                   </button>
                                 </div>
+
+                                {slotErrMsg && (
+                                  <p className="md:col-span-7 text-xs font-medium text-rose-600">
+                                    {slotErrMsg}
+                                  </p>
+                                )}
                               </div>
-                            ))
+                              );
+                            })
                           )}
                         </div>
                       </div>
@@ -2051,7 +2099,7 @@ const InstructureManagement = () => {
                     </div>
 
                     {/* ── Compensation / Payout ── */}
-                    <div className={currentStep === 4 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="4" className={currentStep === 4 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Compensation / Payout" icon={faIndianRupeeSign}>
                       <Field label="Rate Type">
                         <CustomSelect
@@ -2126,7 +2174,7 @@ const InstructureManagement = () => {
                     </div>
 
                     {/* ── Compliance & Documents ── */}
-                    <div className={currentStep === 5 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="5" className={currentStep === 5 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Compliance & Documents" icon={faShieldAlt}>
                       <Field label="Resume / CV" required>
                         <input
@@ -2201,7 +2249,7 @@ const InstructureManagement = () => {
                     </div>
 
                     {/* ── Assignment ── */}
-                    <div className={currentStep === 5 ? 'block animate-fade-in' : 'hidden'}>
+                    <div data-wizard-step="5" className={currentStep === 5 ? 'block animate-fade-in' : 'hidden'}>
                       <FormSection title="Assignment" icon={faClipboardList}>
                       <Field label="Assign to Internship (title or ID)">
                         <input
@@ -2289,9 +2337,55 @@ const InstructureManagement = () => {
                                 const visibleStep = container.querySelector('.block.animate-fade-in');
                                 if (!visibleStep) return;
 
+                                if (currentStep === 3) {
+                                  const checkedDays = visibleStep.querySelectorAll(
+                                    'input[name="availableDays"]:checked'
+                                  ).length;
+                                  setAvailDaysCount(checkedDays);
+                                  setAvailSubmitted(true);
+                                  const availCheck = validateInstructorAvailability({
+                                    availableDaysCount: checkedDays,
+                                    availStart,
+                                    availEnd,
+                                    prefSlots,
+                                  });
+                                  if (!availCheck.valid) {
+                                    showAlert(
+                                      availCheck.summaryError,
+                                      "error",
+                                      "Invalid Availability"
+                                    );
+                                    return;
+                                  }
+                                }
+
+                                if (currentStep === 2 && !String(teachingMode || "").trim()) {
+                                  setTeachingModeError("Please select a teaching mode.");
+                                  showAlert(
+                                    "Please select a teaching mode.",
+                                    "error",
+                                    "Required Field"
+                                  );
+                                  return;
+                                }
+
                                 const inputs = visibleStep.querySelectorAll('input, select, textarea');
                                 let isValid = true;
                                 for (const input of inputs) {
+                                    if (
+                                      input.type === "hidden" &&
+                                      input.getAttribute("data-custom-required") === "true" &&
+                                      !String(input.value || "").trim()
+                                    ) {
+                                      const fieldLabel = input.getAttribute("data-field-label") || "required field";
+                                      showAlert(
+                                        `Please complete: ${fieldLabel}.`,
+                                        "error",
+                                        "Required Field"
+                                      );
+                                      isValid = false;
+                                      break;
+                                    }
                                     if (!input.checkValidity()) {
                                         input.reportValidity();
                                         isValid = false;
@@ -2332,8 +2426,8 @@ const InstructureManagement = () => {
         {otpOpen &&
           portalTarget &&
           createPortal(
-            <div className="fixed inset-0 z-[10001] flex items-center justify-center bg-slate-950/45 backdrop-blur-[3px]">
-              <div className="bg-white rounded-[28px] shadow-[0_25px_60px_-15px_rgba(15,23,42,0.35)] w-full max-w-sm p-7 border border-slate-200/70">
+            <div className="fixed inset-0 z-[10001] flex items-center justify-center bg-slate-950/45 backdrop-blur-[3px] p-4">
+              <div className="bg-white rounded-[28px] shadow-[0_25px_60px_-15px_rgba(15,23,42,0.35)] w-full max-w-sm p-6 sm:p-7 border border-slate-200/70">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-100 via-violet-100 to-fuchsia-100 flex items-center justify-center mb-5 shadow-sm">
                   <FontAwesomeIcon
                     icon={faEnvelope}
@@ -2345,9 +2439,9 @@ const InstructureManagement = () => {
                   Verify Email
                 </h3>
 
-                <p className="text-sm text-slate-500 mb-5">
+                <p className="text-sm text-slate-500 mb-5 break-words">
                   We sent a 6-digit code to{" "}
-                  <span className="font-semibold text-slate-700">
+                  <span className="font-semibold text-slate-700 break-all">
                     {otpEmail}
                   </span>
                 </p>
@@ -2356,27 +2450,32 @@ const InstructureManagement = () => {
                   type="text"
                   inputMode="numeric"
                   maxLength={6}
+                  disabled={otpLoading}
                   placeholder="Enter 6-digit OTP"
                   value={otpCode}
                   onChange={(e) => {
                     const v = e.target.value.replace(/\D/g, "").slice(0, 6);
                     setOtpCode(v);
                   }}
-                  className={`${inputCls} text-center text-lg tracking-[0.35em] font-bold mb-5`}
+                  className={`${inputCls} text-center text-lg tracking-[0.35em] font-bold mb-5 disabled:opacity-60`}
                 />
 
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
+                    disabled={otpLoading}
                     onClick={() => setOtpOpen(false)}
-                    className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium bg-white hover:bg-slate-50 transition-colors"
+                    className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium bg-white hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Cancel
                   </button>
 
                   <button
                     type="button"
+                    disabled={otpLoading || !otpCode.trim()}
                     onClick={async () => {
+                      if (!otpCode.trim() || otpLoading) return;
+                      setOtpLoading(true);
                       try {
                         await axios.post(
                           "/api/instructors/otp/verify",
@@ -2400,18 +2499,27 @@ const InstructureManagement = () => {
                             "Invalid OTP or create failed.",
                           "error",
                         );
+                      } finally {
+                        setOtpLoading(false);
                       }
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-semibold hover:from-indigo-700 hover:to-violet-700 shadow-lg shadow-violet-200/70 transition-all"
+                    className={`px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-semibold hover:from-indigo-700 hover:to-violet-700 shadow-lg shadow-violet-200/70 transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-70 disabled:cursor-not-allowed`}
                   >
-                    Verify &amp; Save
+                    {otpLoading && (
+                      <svg className="animate-spin h-4 w-4 text-white shrink-0" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                    )}
+                    <span>{otpLoading ? "Verifying & Saving..." : "Verify & Save"}</span>
                   </button>
                 </div>
 
                 <div className="mt-4 text-center">
                   <button
                     type="button"
-                    className="text-xs text-violet-700 font-medium hover:underline"
+                    disabled={otpLoading}
+                    className="text-xs text-violet-700 font-medium hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
                     onClick={async () => {
                       try {
                         await axios.post(
@@ -2685,11 +2793,21 @@ const InstructureManagement = () => {
               />
               <input
                 className={`${inputCls} !mt-0 !pl-10 !h-10 !rounded-xl bg-slate-50 border-slate-200`}
-                style={{ paddingLeft: "2.5rem" }}
+                style={{ paddingLeft: "2.5rem", paddingRight: search ? "2.25rem" : undefined }}
                 placeholder="Search by name, email, skills..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer z-10"
+                >
+                  <FontAwesomeIcon icon={faTimes} className="text-sm" />
+                </button>
+              )}
             </div>
           </div>
 

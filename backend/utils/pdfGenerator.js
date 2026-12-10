@@ -228,16 +228,28 @@ const generateOfferPDFBuffer = async (offerData) => {
       fillRect(doc, 0, 0, PW, HDR_H, brand);
       fillRect(doc, 0, HDR_H - 4, PW, 4, C.red);
 
-      const LOGO_H = 36;
-      const LOGO_W = 150;
-      const LOGO_Y = Math.round((HDR_H - 4 - LOGO_H) / 2);
+      const BOX_W = 142;
+      const BOX_H = 42;
+      const BOX_X = ML;
+      const BOX_Y = Math.round((HDR_H - 4 - BOX_H) / 2);
 
-      // Left: Edutechex logo
+      // Left: White box container for Edutechex logo so it is clearly visible
+      doc.save().roundedRect(BOX_X, BOX_Y, BOX_W, BOX_H, 6).fill(C.white).restore();
+
+      const PAD_X = 8;
+      const PAD_Y = 5;
+      const LOGO_W = BOX_W - PAD_X * 2;
+      const LOGO_H = BOX_H - PAD_Y * 2;
+
       try {
-        doc.image(Edutechex_LOGO_BUF, ML, LOGO_Y, { fit: [LOGO_W, LOGO_H] });
+        doc.image(Edutechex_LOGO_BUF, BOX_X + PAD_X, BOX_Y + PAD_Y, {
+          fit: [LOGO_W, LOGO_H],
+          align: "center",
+          valign: "center",
+        });
       } catch (_) {
-        doc.font(F.bold).fontSize(12).fillColor(C.white)
-           .text("Edutechex", ML, LOGO_Y + 10, { lineBreak: false, width: LOGO_W });
+        doc.font(F.bold).fontSize(12).fillColor(C.navy)
+           .text("Edutechex", BOX_X, BOX_Y + 14, { align: "center", width: BOX_W, lineBreak: false });
       }
 
       // Centre dot divider

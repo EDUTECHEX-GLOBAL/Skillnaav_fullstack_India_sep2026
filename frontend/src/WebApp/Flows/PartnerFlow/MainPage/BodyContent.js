@@ -17,6 +17,7 @@ import InternshipPayments from "./InternshipPayments";
 import MockInterviewResults from "./MockInterviewResults";
 import Bin from "./Bin";
 import PartnerWorkspaceManager from "../../../../components/WorkSpace/PartnerWorkspaceManager";
+import PartnerNotifications from "./PartnerNotifications";
 
 const BodyContent = () => {
   const { selectedTab } = useTabContext();
@@ -74,6 +75,9 @@ const BodyContent = () => {
       break;
     case "bin":
       content = <Bin />;
+      break;
+    case "notifications":
+      content = <PartnerNotifications />;
       break;
     case "logout":
       content = <div className="flex items-center justify-center h-full">You have been logged out. Please log in again.</div>;

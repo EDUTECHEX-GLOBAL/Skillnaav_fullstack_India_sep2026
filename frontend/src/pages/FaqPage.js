@@ -32,7 +32,15 @@ function FaqPage() {
     }
   }, [edutechexData, dispatch]);
 
-  const cards = edutechexData?.faqcard?.length ? edutechexData.faqcard : staticFaqData.faqcard;
+  const rawCards = edutechexData?.faqcard?.length ? edutechexData.faqcard : staticFaqData.faqcard;
+  const fallbackFeeAnswer =
+    staticFaqData.faqcard.find((f) => /fee to use the platform/i.test(f.faq))?.answer || "";
+  const cards = rawCards.map((item) =>
+    /our platform is free for students to (use|explore)/i.test(item.answer || "") &&
+    fallbackFeeAnswer
+      ? { ...item, answer: fallbackFeeAnswer }
+      : item,
+  );
   const faqSchema = cards.map((item) => ({
     "@type": "Question",
     name: item.faq,

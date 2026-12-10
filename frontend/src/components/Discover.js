@@ -37,13 +37,11 @@ const Discover = () => {
 
   // Use live data if present, otherwise direct in-code static data
   const discover = edutechexData?.discover?.[0] || staticDiscoverData;
-  const discovercompimg = edutechexData?.discovercompimg || [];
   const {
     discoverheading,
     discoversubheading,
     tryforfreebtn,
     viewpricebtn,
-    imgUrl,
   } = discover;
 
   const renderCompanyImages = () => {
@@ -103,27 +101,27 @@ const Discover = () => {
 
       {/* Gradient & Mockup image */}
       <div className="relative flex flex-col items-center w-full mt-6 sm:mt-8">
-        <div className="w-full relative h-[400px] sm:h-[500px] lg:h-[600px] xl:h-[700px] overflow-hidden">
+        <div className="w-full relative overflow-hidden py-8 sm:py-12 lg:py-16 px-4 sm:px-8 lg:px-16">
           <img
             src={Gradient}
             alt=""
             fetchpriority="high"
             aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
           />
 
-          <div className="absolute inset-0 flex items-center justify-center">
-            <img
-              src={HeroImage}
-              alt="Hero"
-              className="max-h-[200px] sm:max-h-[300px] lg:max-h-[400px] xl:max-h-[500px] object-contain"
-            />
-          </div>
+          <div className="relative z-10 flex flex-col items-center gap-6 sm:gap-8 lg:gap-10 w-full">
+            <div className="w-full flex items-center justify-center">
+              <img
+                src={HeroImage}
+                alt="Hero"
+                className="w-full max-w-[340px] sm:max-w-[540px] lg:max-w-[720px] xl:max-w-[840px] max-h-[210px] sm:max-h-[320px] lg:max-h-[420px] xl:max-h-[500px] object-contain"
+              />
+            </div>
 
-          {/* Companies */}
-          <div className="absolute bottom-2 sm:bottom-4 lg:bottom-6 w-full flex flex-col items-center">
-            <div className="w-full px-4 sm:px-0 lg:px-20 xl:px-32 text-center text-white">
-              <p className="text-base sm:text-lg lg:text-lg xl:text-xl mb-2 hidden sm:block">
+            {/* Companies */}
+            <div className="w-full lg:px-16 xl:px-24 text-center text-white">
+              <p className="text-sm sm:text-lg lg:text-lg xl:text-xl font-medium mb-2 sm:mb-3">
                 Navigate to the Best Companies
               </p>
               {renderCompanyImages()}

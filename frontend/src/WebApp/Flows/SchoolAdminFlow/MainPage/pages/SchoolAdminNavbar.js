@@ -1,18 +1,106 @@
 //File: SchoolAdminNavbar.js
 
-import React, { useCallback, useTransition } from "react";
-import { FaBars, FaSignOutAlt } from "react-icons/fa";
+import React, { useCallback, useTransition, useState, useEffect } from "react";
+import { FaBars, FaSignOutAlt, FaBell } from "react-icons/fa";
 import axios from "../../../../../api/axiosInstance";
+import { io as ioClient } from "socket.io-client";
 import { useNavigate } from "react-router-dom";
 import logo from "../../../../../assets/Edutech-logo.png";
 import { useFeedback } from "../../../../../context/FeedbackContext";
 import { schoolAdminFlowQuestions } from "../../../../../components/FeedbackModal/questionSets";
+import { resolveSchoolAdminIdAsync } from "../../utils/schoolAdminIdentity";
 
-const SchoolAdminNavbar = React.memo(({ onLogout, onToggleSidebar }) => {
+const SchoolAdminNavbar = React.memo(({ onLogout, onToggleSidebar, onSelectTab }) => {
   const { openFeedback } = useFeedback();
   const navigate = useNavigate();
   const [isPending, startTransition] = useTransition();
   const [showLogoutModal, setShowLogoutModal] = React.useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const adminId = await resolveSchoolAdminIdAsync();
+      if (!adminId) return;
+
+      const [notifRes, doubtRes] = await Promise.all([
+        axios
+          .get(`/api/notifications/${adminId}`)
+          .catch(() => ({ data: { success: true, notifications: [] } })),
+        axios
+          .get(`/api/internship-queries/school-admin/${adminId}/counts`)
+          .catch(() => ({ data: { counts: {}, totalUnread: 0, queries: [] } })),
+      ]);
+
+      const rawNotifications = Array.isArray(notifRes.data?.notifications)
+        ? notifRes.data.notifications
+        : [];
+      const doubtData = doubtRes.data || {};
+      const doubtQueries = Array.isArray(doubtData.queries) ? doubtData.queries : [];
+      const activeDoubtInternshipIds = new Set(
+        doubtQueries
+          .filter((q) => (Number(q.unreadCountForSchoolAdmin) || 0) > 0 && q.internshipId)
+          .map((q) => String(q.internshipId))
+      );
+
+      const unreadInApp = rawNotifications.filter((n) => {
+        if (n.isRead || n.read) return false;
+        if (n.link && n.link.includes("openDoubt")) {
+          const match = n.link.match(/openDoubt=([a-f0-9]{24})/i);
+          if (match && activeDoubtInternshipIds.has(match[1])) {
+            return false;
+          }
+        }
+        return true;
+      }).length;
+
+      const unreadDoubtsTotal =
+        doubtQueries.length > 0
+          ? doubtQueries.filter((q) => (Number(q.unreadCountForSchoolAdmin) || 0) > 0).length
+          : Object.values(doubtData.counts || {}).filter((n) => (Number(n) || 0) > 0).length ||
+            (Number(doubtData.totalUnread) > 0 ? 1 : 0);
+
+      setUnreadCount(unreadInApp + unreadDoubtsTotal);
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 15000);
+    const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || "http://localhost:5000";
+    const socket = ioClient(SOCKET_URL, { withCredentials: true });
+    let active = true;
+
+    const handleConnect = async () => {
+      const adminId = await resolveSchoolAdminIdAsync();
+      if (active && adminId) socket.emit("joinSchoolAdminRoom", adminId);
+    };
+    const handleRefresh = () => fetchUnreadCount();
+
+    socket.on("connect", handleConnect);
+    socket.on("schoolAdminDoubtNotification", handleRefresh);
+    socket.on("internshipQueryMessage", handleRefresh);
+    window.addEventListener("schoolAdminQueriesRead", handleRefresh);
+    window.addEventListener("schoolAdminNotificationsUpdated", handleRefresh);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      socket.off("connect", handleConnect);
+      socket.off("schoolAdminDoubtNotification", handleRefresh);
+      socket.off("internshipQueryMessage", handleRefresh);
+      window.removeEventListener("schoolAdminQueriesRead", handleRefresh);
+      window.removeEventListener("schoolAdminNotificationsUpdated", handleRefresh);
+      socket.disconnect();
+    };
+  }, [fetchUnreadCount]);
+
+  const handleNotificationClick = () => {
+    if (typeof onSelectTab === "function") {
+      onSelectTab("notifications");
+    } else {
+      navigate("/schooladmin/dashboard/notifications");
+    }
+  };
 
   const performLogout = useCallback(() => {
     try {
@@ -123,16 +211,32 @@ const SchoolAdminNavbar = React.memo(({ onLogout, onToggleSidebar }) => {
         />
       </div>
 
-      {/* Right: Logout button */}
-      <button
-        onClick={handleLogoutClick}
-        disabled={isPending}
-        className="w-10 h-10 sm:w-auto sm:px-3 sm:py-2 rounded-full sm:rounded-lg bg-gray-100 sm:bg-transparent hover:bg-red-50 text-red-500 transition flex items-center justify-center gap-2 shrink-0"
-        title="Logout"
-      >
-        <FaSignOutAlt className="text-base" />
-        <span className="hidden sm:inline text-sm font-medium">Logout</span>
-      </button>
+      {/* Right: Notifications + Logout button */}
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button
+          onClick={handleNotificationClick}
+          className="relative w-10 h-10 rounded-full bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center cursor-pointer shrink-0"
+          aria-label="Open notifications"
+          title="Notifications"
+        >
+          <FaBell className="text-gray-700 text-lg" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow-xs">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={handleLogoutClick}
+          disabled={isPending}
+          className="w-10 h-10 sm:w-auto sm:px-3 sm:py-2 rounded-full sm:rounded-lg bg-gray-100 sm:bg-transparent hover:bg-red-50 text-red-500 transition flex items-center justify-center gap-2 shrink-0"
+          title="Logout"
+        >
+          <FaSignOutAlt className="text-base" />
+          <span className="hidden sm:inline text-sm font-medium">Logout</span>
+        </button>
+      </div>
     </header>
 
       {showLogoutModal && (

@@ -11,6 +11,8 @@ const {
   getAdminUnreadMessages,
   getPartnerUnreadMessages,
   markConversationRead,
+  markAllAdminConversationsRead,
+  markAllPartnerConversationsRead,
 } = require("../../controllers/ChatController");
 
 // ── Read ──────────────────────────────────────────────────────────────────────
@@ -39,6 +41,12 @@ router.post("/send", sendMessage);
 // Mark all unread messages in one internship thread as read for the current receiver
 // PATCH /api/chats/read
 router.patch("/read", markConversationRead);
+
+// Mark all unread internship chat threads as read for admin or a partner
+// PATCH /api/chats/read-all/admin
+router.patch("/read-all/admin", markAllAdminConversationsRead);
+// PATCH /api/chats/read-all/partner/:partnerId
+router.patch("/read-all/partner/:partnerId", markAllPartnerConversationsRead);
 
 // Upload a file to S3 → returns { fileUrl, fileName, fileType, fileSize }
 // Frontend calls this FIRST, then calls /send with the returned values.

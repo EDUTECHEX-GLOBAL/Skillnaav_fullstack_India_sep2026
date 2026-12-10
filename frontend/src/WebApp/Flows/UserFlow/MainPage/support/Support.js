@@ -58,6 +58,7 @@ import {
 } from "react-icons/fa";
 import axios from "../../../../../api/axiosInstance";
 import { useLocation } from "react-router-dom";
+import { resolveReplyTarget } from "../../../../../utils/formatSupportMessageText";
 import logo from "../../../../../assets/Edutech-logo.png";
 
 // ── Socket lazy loader ─────────────────────────────────────────────
@@ -294,12 +295,32 @@ const sortTicketsNewest = (tickets) =>
 
 const formatCompensation = (internship) => {
   if (!internship) return "N/A";
-  const { internshipType, compensation } = internship;
-  if (internshipType === "STIPEND")
-    return `${compensation?.amount} ${compensation?.currency} / ${compensation?.frequency?.toLowerCase()}`;
+  const comp =
+    internship.compensation ||
+    internship.compensationDetails ||
+    internship.stipend ||
+    {};
+  if (comp.pdfExtractedCompensation) return String(comp.pdfExtractedCompensation).trim();
+  const { internshipType } = internship;
+  const rawAmt = comp.amount ?? internship.amount ?? "";
+  const cleanAmt = String(rawAmt).replace(/^[₹\s]+|\s*(INR|₹)\s*$/gi, "").trim();
+  const rawCurr = String(comp.currency || "INR").trim();
+  const extraCurr =
+    rawCurr && rawCurr.toUpperCase() !== "INR" && rawCurr !== "₹"
+      ? ` ${rawCurr}`
+      : "";
+  if (internshipType === "STIPEND") {
+    if (!cleanAmt) return "Stipend (As per company)";
+    const freq = comp.frequency
+      ? ` / ${String(comp.frequency).toLowerCase().replace(/_/g, " ")}`
+      : "";
+    return `₹${cleanAmt}${extraCurr}${freq}`.trim();
+  }
   if (internshipType === "FREE") return "Unpaid / Free";
-  if (internshipType === "PAID")
-    return `Student Pays: ₹${compensation?.amount || ""}${compensation?.currency && compensation?.currency !== "INR" && compensation?.currency !== "₹" ? ` ${compensation.currency}` : ""}`.trim();
+  if (internshipType === "PAID") {
+    if (!cleanAmt) return "Paid Internship";
+    return `Student Pays: ₹${cleanAmt}${extraCurr}`.trim();
+  }
   return "N/A";
 };
 
@@ -413,6 +434,7 @@ const FileInputButton = memo(
           ref={inputRef}
           type="file"
           className="hidden"
+          style={{ display: "none" }}
           multiple
           accept={ACCEPTED_FILE_TYPES_INPUT}
           onChange={handleChange}
@@ -606,14 +628,6 @@ const CreateTicketDrawer = memo(
                     color: "#0891b2",
                     bg: "#ecfeff",
                     border: "#67e8f9",
-                  },
-                  {
-                    value: "Internship Access",
-                    label: "Internship Access",
-                    icon: <FaBriefcase className="w-5 h-5" />,
-                    color: "#7c3aed",
-                    bg: "#f5f3ff",
-                    border: "#c4b5fd",
                   },
                   {
                     value: "Account Issue",
@@ -1718,11 +1732,12 @@ const TicketList = memo(
 
 // ── ActivityComment — Jira-style comment block ─────────────────────
 const ActivityComment = memo(
-  ({ msg, onDelete, onDownload, deletingMessage }) => {
+  ({ msg, allMessages = [], onDelete, onDownload, deletingMessage }) => {
     const isMine = msg.senderRole === "user";
     const isSystem = msg.senderRole === "system";
     const timeLabel = useMemo(() => formatTime(msg.createdAt), [msg.createdAt]);
     const roleConf = ROLE_CONFIG[msg.senderRole] || ROLE_CONFIG.admin;
+    const replyTarget = resolveReplyTarget(msg.replyTo, allMessages);
 
     if (isSystem) {
       const isForwarded = (msg.text || "")
@@ -1776,8 +1791,18 @@ const ActivityComment = memo(
               )}
             </div>
             {/* Bubble */}
-            {msg.text && (
+            {(msg.text || replyTarget) && (
               <div className="bg-blue-600 text-white px-3 py-2 rounded-2xl rounded-tr-sm text-sm leading-relaxed whitespace-pre-wrap break-all shadow-sm">
+                {replyTarget && (
+                  <div className="mb-1.5 px-2 py-1 border-l-2 border-white/60 bg-black/15 rounded text-[11px] leading-snug">
+                    <div className="font-semibold opacity-90">
+                      ↩ {replyTarget.senderName || "Support"}
+                    </div>
+                    <div className="opacity-85 line-clamp-2">
+                      {replyTarget.text || (replyTarget.attachments?.length ? "Attachment" : "Message")}
+                    </div>
+                  </div>
+                )}
                 {msg.text}
               </div>
             )}
@@ -1869,8 +1894,18 @@ const ActivityComment = memo(
             <span className="text-xs text-gray-400 ml-auto">{timeLabel}</span>
           </div>
           {/* Bubble */}
-          {msg.text && (
+          {(msg.text || replyTarget) && (
             <div className="bg-blue-600 text-white px-3 py-2 rounded-2xl rounded-tl-sm text-sm leading-relaxed whitespace-pre-wrap break-all shadow-sm">
+              {replyTarget && (
+                <div className="mb-1.5 px-2 py-1 border-l-2 border-white/60 bg-black/15 rounded text-[11px] leading-snug">
+                  <div className="font-semibold opacity-90">
+                    ↩ {replyTarget.senderName || "Support"}
+                  </div>
+                  <div className="opacity-85 line-clamp-2">
+                    {replyTarget.text || (replyTarget.attachments?.length ? "Attachment" : "Message")}
+                  </div>
+                </div>
+              )}
               {msg.text}
             </div>
           )}
@@ -1943,6 +1978,7 @@ const ChatMessages = memo(
             <ActivityComment
               key={`msg-${msg._id}`}
               msg={msg}
+              allMessages={ticketMessages}
               onDelete={onDelete}
               onDownload={onDownload}
               deletingMessage={deletingMessage}
@@ -2232,11 +2268,22 @@ const StudentSupport = ({
   const openTicketId =
     propOpenTicketId || routeState.openTicketId || ticketIdFromQuery || null;
 
-  const [user] = useState(() => {
+  const [user, setUser] = useState(() => {
     try {
+      const parseStored = (raw) => {
+        try {
+          return JSON.parse(raw || "null");
+        } catch {
+          return null;
+        }
+      };
       let u =
-        JSON.parse(localStorage.getItem("user") || "null") ||
-        JSON.parse(sessionStorage.getItem("user") || "null");
+        parseStored(localStorage.getItem("studentInfo")) ||
+        parseStored(sessionStorage.getItem("studentInfo")) ||
+        parseStored(localStorage.getItem("userInfo")) ||
+        parseStored(sessionStorage.getItem("userInfo")) ||
+        parseStored(localStorage.getItem("user")) ||
+        parseStored(sessionStorage.getItem("user"));
       if (!u || !u._id) {
         const token =
           localStorage.getItem("userToken") ||
@@ -2325,7 +2372,37 @@ const StudentSupport = ({
   const selectedTicketIdRef = useRef(null);
   const scrollPendingRef = useRef(false);
 
-  const getToken = useCallback(() => localStorage.getItem("userToken"), []);
+  const getToken = useCallback(
+    () => localStorage.getItem("userToken") || sessionStorage.getItem("userToken"),
+    [],
+  );
+
+  // Sync authoritative student profile (B2B schoolAdmin vs B2C) on mount
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return undefined;
+    let cancelled = false;
+    axios
+      .get(`${API_BASE}/api/users/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      .then((res) => {
+        if (cancelled || !res?.data) return;
+        const p = res.data;
+        const normalized = {
+          ...p,
+          schoolAdmin: p.schoolAdmin || null,
+          schoolAdminId: p.schoolAdmin || null,
+          schoolName: p.schoolName || p.school || null,
+          isB2B: !!p.schoolAdmin,
+        };
+        setUser((prev) => ({ ...(prev || {}), ...normalized }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken]);
 
   useEffect(() => {
     selectedTicketRef.current = selectedTicket;
@@ -2352,7 +2429,7 @@ const StudentSupport = ({
   useEffect(() => {
     if (prefillInternship?.jobTitle) {
       setShowNewTicketForm(true);
-      setCategory("Internship Access");
+      setCategory("General Inquiry");
       setCourseName(prefillInternship.jobTitle);
       setInitialMessage(buildDefaultMessage(prefillInternship));
       setPriority("medium");
@@ -2437,7 +2514,8 @@ const StudentSupport = ({
         const isSel = selectedTicketRef.current?._id === ticketId;
         setMessages((prev) => {
           const msgs = prev[ticketId] || [];
-          if (msgs.some((m) => m._id === message._id)) return prev;
+          const msgId = message._id ? String(message._id) : "";
+          if (msgId && msgs.some((m) => String(m._id) === msgId)) return prev;
           return { ...prev, [ticketId]: [...msgs, message] };
         });
         startTransition(() => {
@@ -2493,11 +2571,25 @@ const StudentSupport = ({
           );
           if (selectedTicketRef.current?._id === data.ticketId) {
             setSelectedTicket((p) => ({ ...p, status: data.status }));
-            if (data.message)
-              setMessages((prev) => ({
-                ...prev,
-                [data.ticketId]: [...(prev[data.ticketId] || []), data.message],
-              }));
+            if (data.message) {
+              setMessages((prev) => {
+                const msgs = prev[data.ticketId] || [];
+                const msgId = data.message._id ? String(data.message._id) : "";
+                const isDup = msgId
+                  ? msgs.some((m) => String(m._id) === msgId)
+                  : msgs.some(
+                      (m) =>
+                        m.senderRole === "system" &&
+                        m.text === data.message.text &&
+                        m.createdAt === data.message.createdAt,
+                    );
+                if (isDup) return prev;
+                return {
+                  ...prev,
+                  [data.ticketId]: [...msgs, data.message],
+                };
+              });
+            }
           }
         });
       });
@@ -2513,14 +2605,14 @@ const StudentSupport = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectedTicketId = selectedTicket?._id;
   useEffect(() => {
-    if (!socketRef.current || !selectedTicket) return;
-    socketRef.current.emit("join_ticket", selectedTicket._id);
+    if (!socketRef.current || !selectedTicketId) return;
+    socketRef.current.emit("join_ticket", selectedTicketId);
     return () => {
-      if (selectedTicket)
-        socketRef.current?.emit("leave_ticket", selectedTicket._id);
+      socketRef.current?.emit("leave_ticket", selectedTicketId);
     };
-  }, [selectedTicket]);
+  }, [selectedTicketId]);
 
   // ── Initial load ───────────────────────────────────────────────
   useEffect(() => {
@@ -3303,7 +3395,7 @@ const StudentSupport = ({
   }, [filteredTickets, safePage]);
 
   const isSchoolStudent = useMemo(
-    () => !!(user?.school && user.school !== "Not specified"),
+    () => Boolean(user?.isB2B || user?.schoolAdmin || user?.schoolAdminId),
     [user],
   );
   const hasPrefill = !!prefillInternship?.jobTitle;
@@ -3318,7 +3410,7 @@ const StudentSupport = ({
   const handleNewTicketClick = useCallback(() => {
     if (hasPrefill) {
       setShowNewTicketForm(true);
-      setCategory("Internship Access");
+      setCategory("General Inquiry");
       setCourseName(prefillInternship.jobTitle);
       setInitialMessage(buildDefaultMessage(prefillInternship));
       setPriority("medium");

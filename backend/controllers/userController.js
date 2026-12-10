@@ -121,12 +121,16 @@ const checkIfUserExists = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error("Email query parameter is required.");
   }
-  const userExists = await Userwebapp.findOne({ email });
-  const partnerExists = await Partnerwebapp.findOne({ email });
-  const schoolAdminExists = await SchoolAdmin.findOne({ email });
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const userExists = await Userwebapp.findOne({ email: emailRegex });
+  const partnerExists = await Partnerwebapp.findOne({ email: emailRegex });
+  const schoolAdminExists = await SchoolAdmin.findOne({ email: emailRegex });
 
-  let message = "Email already registered.";
-  if (partnerExists || schoolAdminExists) {
+  let message = "";
+  if (userExists) {
+    message = "Email already registered.";
+  } else if (partnerExists || schoolAdminExists) {
     message = "Email already registered with another account type.";
   }
 
@@ -215,13 +219,19 @@ const registerUser = asyncHandler(async (req, res) => {
   }
 
   // Check if the user already exists in any collection
-  const userExists = await Userwebapp.findOne({ email });
-  const partnerExists = await Partnerwebapp.findOne({ email });
-  const schoolAdminExists = await SchoolAdmin.findOne({ email });
+  const cleanEmail = (email || "").trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const partnerExists = await Partnerwebapp.findOne({ email: emailRegex });
+  const schoolAdminExists = await SchoolAdmin.findOne({ email: emailRegex });
+  const userExists = await Userwebapp.findOne({ email: emailRegex });
 
-  if (userExists || partnerExists || schoolAdminExists) {
+  if (userExists) {
     res.status(400);
-    throw new Error("Email already registered");
+    throw new Error("Email already registered.");
+  }
+  if (partnerExists || schoolAdminExists) {
+    res.status(400);
+    throw new Error("Email already registered with another account type.");
   }
 
   let profilePicUrl = null;
@@ -607,6 +617,23 @@ const approveUser = asyncHandler(async (req, res) => {
   user.adminApproved = true;
   user.isActive = true;
   await user.save();
+
+  // Clear any pending age-reverification flag once admin approves the user
+  await UserAgeGateConsent.updateOne(
+    {
+      $or: [
+        { user: user._id },
+        ...(user.email ? [{ userEmail: user.email.trim().toLowerCase() }] : []),
+      ],
+      reverificationRequested: true,
+    },
+    {
+      $set: {
+        reverificationRequested: false,
+        reverificationResolvedAt: new Date(),
+      },
+    }
+  );
   await notifyUser(
     user.email,
     "Your Edutechex account has been approved!",
@@ -658,7 +685,9 @@ const sendSignupVerificationCode = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error(emailErr);
   }
-  const existingUser = await Userwebapp.findOne({ email });
+  const cleanEmail = (email || "").trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const existingUser = await Userwebapp.findOne({ email: emailRegex });
 
   if (existingUser) {
     // ✅ FIX: distinguish a complete registration from an incomplete one.
@@ -682,8 +711,8 @@ const sendSignupVerificationCode = asyncHandler(async (req, res) => {
     // Incomplete profile — allow OTP so the user can complete registration
   } else {
     // Check if it's registered in partner or schoolAdmin
-    const partnerExists = await Partnerwebapp.findOne({ email });
-    const schoolAdminExists = await SchoolAdmin.findOne({ email });
+    const partnerExists = await Partnerwebapp.findOne({ email: emailRegex });
+    const schoolAdminExists = await SchoolAdmin.findOne({ email: emailRegex });
     if (partnerExists || schoolAdminExists) {
       res.status(400);
       throw new Error("Email already registered with another account type.");

@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const StudentProfile = require("../models/webapp-models/SudentProfileModel");
 const Userwebapp = require("../models/webapp-models/userModel");
+const { SINGLETON_FIELDS, mergeAndDedupePendingDiffs } = require("../utils/profileDiffHelper");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET merged profile (Userwebapp + StudentProfile extension)
@@ -25,11 +26,22 @@ const getProfile = async (req, res) => {
       profile = await StudentProfile.create({ userId });
     }
 
+    const {
+      allDiffs,
+      pendingDiffs: cleanPendingDiffs,
+      changed: diffsCompacted,
+    } = mergeAndDedupePendingDiffs(profile.pendingDiffs || [], [], user, profile);
+
     const score = calcScore(user, profile);
-    if (profile.profileCompletionScore !== score) {
+    if (profile.profileCompletionScore !== score || diffsCompacted) {
+      if (diffsCompacted) {
+        profile.pendingDiffs = allDiffs;
+      }
       profile.profileCompletionScore = score;
       await profile.save();
     }
+
+    const latestPending = (profile.pendingDiffs || []).filter(d => d.status === "pending");
 
     return res.json({
       // ── From Userwebapp ──────────────────────────────────────
@@ -65,7 +77,7 @@ const getProfile = async (req, res) => {
       projects:              profile.projects || [],
       certifications:        profile.certifications || [],
       languages:             profile.languages || [],
-      pendingDiffs:          (profile.pendingDiffs || []).filter(d => d.status === "pending"),
+      pendingDiffs:          latestPending.length ? latestPending : cleanPendingDiffs,
       profileCompletionScore: score,
     });
   } catch (err) {
@@ -115,29 +127,38 @@ const addDiffs = async (req, res) => {
       return res.status(400).json({ message: "diffs array required" });
     }
 
-    let profile = await StudentProfile.findOne({ userId });
+    const [user, existingProfile] = await Promise.all([
+      Userwebapp.findById(userId).lean(),
+      StudentProfile.findOne({ userId }),
+    ]);
+    let profile = existingProfile;
     if (!profile) profile = await StudentProfile.create({ userId });
 
-    const existingKeys = profile.pendingDiffs
-      .filter(d => d.status === "pending")
-      .map(d => `${d.field}::${JSON.stringify(d.suggestedValue)}`);
+    const { allDiffs, changed, newItemsAddedCount } = mergeAndDedupePendingDiffs(
+      profile.pendingDiffs || [],
+      diffs,
+      user || {},
+      profile
+    );
 
-    const newDiffs = diffs.filter(d => {
-      const key = `${d.field}::${JSON.stringify(d.suggestedValue)}`;
-      return !existingKeys.includes(key);
-    });
-
-    if (newDiffs.length === 0) {
+    if (!changed || newItemsAddedCount === 0) {
+      if (changed) {
+        await StudentProfile.findOneAndUpdate(
+          { userId },
+          { $set: { pendingDiffs: allDiffs } },
+          { upsert: true }
+        );
+      }
       return res.json({ message: "No new diffs to add", added: 0 });
     }
 
     await StudentProfile.findOneAndUpdate(
       { userId },
-      { $push: { pendingDiffs: { $each: newDiffs } } },
+      { $set: { pendingDiffs: allDiffs } },
       { upsert: true }
     );
 
-    return res.json({ message: "Diffs added", added: newDiffs.length });
+    return res.json({ message: "Diffs added", added: newItemsAddedCount });
   } catch (err) {
     console.error("addDiffs error:", err);
     return res.status(500).json({ message: "Failed to add diffs" });
@@ -174,6 +195,14 @@ const resolveDiff = async (req, res) => {
         await applyToUserwebapp(userId, diff);
       } else {
         applyToProfile(profile, diff);
+      }
+      // Clean up any other pending duplicates for singleton fields
+      if (SINGLETON_FIELDS.has(diff.field)) {
+        profile.pendingDiffs.forEach((d, idx) => {
+          if (idx !== diffIndex && d.status === "pending" && d.field === diff.field) {
+            d.status = "rejected";
+          }
+        });
       }
     }
 

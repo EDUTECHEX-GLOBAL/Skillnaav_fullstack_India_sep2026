@@ -31,6 +31,7 @@ const VALID_TABS = new Set([
   "support-school-students",
   "support-school-admins",
   "upgrade",
+  "notifications",
 ]);
 
 const TAB_ROUTE_SEGMENTS = {
@@ -55,6 +56,7 @@ const TAB_ROUTE_SEGMENTS = {
   "support-school-students": "support-school-students",
   "support-school-admins": "support-school-admins",
   upgrade: "upgrade",
+  notifications: "notifications",
 };
 
 const normalizePath = (path = "") => {

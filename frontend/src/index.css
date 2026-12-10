@@ -11,7 +11,7 @@
 
 /* ── Global input / textarea defaults ───────────────────────────────────────── */
 input:not(.input-reset):not([class*="Mui"]):not([class*="mui"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="color"]),
-textarea:not([class*="Mui"]):not([class*="mui"]) {
+textarea:not(.textarea-reset):not([class*="Mui"]):not([class*="mui"]):not([rows]):not([class*="bg-"]):not([class*="rounded-"]) {
   height: 40px;
   border: 1px solid gray;
   width: 100%;
@@ -117,6 +117,8 @@ input[class*="h-11"],
 input[class*="h-12"],
 input[class*="border-slate-"],
 input[class*="border-gray-"],
+textarea.textarea-reset,
+textarea[class*="bg-"],
 textarea[class*="rounded-"],
 textarea[class*="border-slate-"] {
   margin-top: 0 !important;
@@ -172,7 +174,7 @@ input[class*="!pl-12"] {
 }
 
 /* ── File inputs vertical centering ─────────────────────────────────────────── */
-input[type="file"]:not(.hidden):not([hidden]) {
+input[type="file"]:not(.hidden):not([hidden]):not(.sr-only):not([style*="display: none"]):not([style*="display:none"]) {
   box-sizing: border-box !important;
   display: flex !important;
   align-items: center !important;
@@ -218,8 +220,8 @@ input:-webkit-autofill:active {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-textarea {
-  height: 100px;
+textarea:not(.textarea-reset):not([rows]):not([class*="bg-"]):not([class*="rounded-"]) {
+  min-height: 100px;
   padding: 10px;
 }
 
@@ -455,8 +457,16 @@ textarea {
   font-weight: 600 !important;
 }
 
-.react-datepicker__day:hover {
+.react-datepicker__day:not(.react-datepicker__day--disabled):hover {
   background-color: #ccfbf1 !important;
   color: #0f766e !important;
   border-radius: 0.375rem !important;
+}
+
+.react-datepicker__day--disabled,
+.react-datepicker__day--disabled:hover {
+  color: #cbd5e1 !important;
+  background-color: transparent !important;
+  cursor: not-allowed !important;
+  opacity: 0.65 !important;
 }

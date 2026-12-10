@@ -576,6 +576,7 @@ const ScheduleForm = ({
   const [loading, setLoading] = useState(false);
   const [excelData, setExcelData] = useState({});
   const [mockInterviews, setMockInterviews] = useState([]);
+  const initialMockDatesRef = useRef({});
   const todayRef = useRef(null);
   const previewScrollRef = useRef(null);
   const hasAutoScrolledRef = useRef(false);
@@ -760,7 +761,13 @@ const ScheduleForm = ({
           const miResponse = await axios.get(`/api/mock-interviews/internship/${internshipId}`, {
             headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
           });
-          setMockInterviews(miResponse.data || []);
+          const loadedMocks = miResponse.data || [];
+          const dateMap = {};
+          loadedMocks.forEach((m) => {
+            if (m._id) dateMap[m._id] = toCalendarDateInput(m.date);
+          });
+          initialMockDatesRef.current = dateMap;
+          setMockInterviews(loadedMocks);
         } catch (e) {
           console.error("Failed to load mock interviews", e);
         }
@@ -776,6 +783,7 @@ const ScheduleForm = ({
     };
 
     fetchSchedule();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [internshipId, pricingBucket]); // ✅ add pricingBucket
 
   const handleFormChange = e => {
@@ -939,6 +947,17 @@ const ScheduleForm = ({
 
     if (!selectedDays.length) {
       return setError('Select at least one day');
+    }
+
+    if (form.attendanceSettings?.trackingEnabled) {
+      const pct = Number(form.attendanceSettings.minAttendancePercent);
+      if (form.attendanceSettings.minAttendancePercent === '' || isNaN(pct) || pct < 1 || pct > 100) {
+        return setError('Minimum attendance percentage must be between 1% and 100%');
+      }
+      const dur = Number(form.attendanceSettings.onlineMinDurationMins);
+      if (isNaN(dur) || dur < 0 || dur > 720) {
+        return setError('Online session minimum duration must be between 0 and 720 minutes');
+      }
     }
 
     // If the schedule is already saved, keep a quick lookup to preserve past days
@@ -1168,7 +1187,9 @@ const ScheduleForm = ({
       .replace(/[\u2018\u2019]/g, "'")
       .replace(/[\u201C\u201D]/g, '"')
       .replace(/[\u2013\u2014]/g, '-')
-      .replace(/[^\x00-\x7F]/g, ' ')
+      .split('')
+      .map((ch) => (ch.charCodeAt(0) > 127 ? ' ' : ch))
+      .join('')
       .trim();
   };
 
@@ -1290,7 +1311,37 @@ const ScheduleForm = ({
 
   const saveSchedule = async e => {
     e.preventDefault();
+
+    if (form.attendanceSettings?.trackingEnabled) {
+      const pct = Number(form.attendanceSettings.minAttendancePercent);
+      if (form.attendanceSettings.minAttendancePercent === '' || !Number.isFinite(pct) || pct < 1 || pct > 100) {
+        setError('Minimum attendance percentage must be between 1% and 100%.');
+        return;
+      }
+      const dur = Number(form.attendanceSettings.onlineMinDurationMins);
+      if (form.attendanceSettings.onlineMinDurationMins === '' || !Number.isFinite(dur) || dur < 0 || dur > 720) {
+        setError('Online session minimum duration must be between 0 and 720 minutes.');
+        return;
+      }
+    }
+
+    const todayStr = toCalendarDateInput(new Date());
+    for (let i = 0; i < mockInterviews.length; i++) {
+      const mi = mockInterviews[i];
+      const miDateStr = toCalendarDateInput(mi.date);
+      if (!miDateStr) {
+        setError(`Please select a valid date for Mock Interview ${i + 1}.`);
+        return;
+      }
+      const isNewOrModified = !mi._id || initialMockDatesRef.current[mi._id] !== miDateStr;
+      if (isNewOrModified && miDateStr < todayStr) {
+        setError(`Mock Interview ${i + 1} date cannot be a previous date. Please select today or a future date.`);
+        return;
+      }
+    }
+
     setLoading(true);
+    setError(null);
 
     try {
       const payload = {
@@ -1800,24 +1851,73 @@ const ScheduleForm = ({
                         type="number"
                         min="1"
                         max="100"
+                        step="1"
                         value={form.attendanceSettings.minAttendancePercent}
-                        onChange={(e) => setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, minAttendancePercent: Number(e.target.value) } }))}
+                        onKeyDown={(e) => {
+                          if (['e', 'E', '+', '-', '.'].includes(e.key)) e.preventDefault();
+                        }}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/\D/g, '');
+                          if (raw === '') {
+                            setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, minAttendancePercent: '' } }));
+                          } else {
+                            const val = Math.min(100, Math.max(0, Number(raw)));
+                            setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, minAttendancePercent: val } }));
+                          }
+                        }}
                         placeholder="e.g. 80"
-                        className="block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={`block w-full px-3 py-2 border rounded-lg bg-white shadow-sm focus:outline-none focus:ring-2 ${
+                          form.attendanceSettings.minAttendancePercent === '' ||
+                          Number(form.attendanceSettings.minAttendancePercent) < 1 ||
+                          Number(form.attendanceSettings.minAttendancePercent) > 100
+                            ? 'border-red-400 focus:ring-red-400'
+                            : 'border-gray-300 focus:ring-indigo-500'
+                        }`}
                       />
-                      <p className="mt-1 text-xs text-gray-500">Students must attend at least this % of sessions to receive a certificate.</p>
+                      {form.attendanceSettings.minAttendancePercent === '' ||
+                      Number(form.attendanceSettings.minAttendancePercent) < 1 ||
+                      Number(form.attendanceSettings.minAttendancePercent) > 100 ? (
+                        <p className="mt-1 text-xs text-red-600 font-medium">Minimum attendance must be between 1% and 100%.</p>
+                      ) : (
+                        <p className="mt-1 text-xs text-gray-500">Students must attend at least this % of sessions to receive a certificate (1 - 100%).</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Online Session Minimum Duration (minutes)</label>
                       <input
                         type="number"
                         min="0"
+                        max="720"
+                        step="1"
                         value={form.attendanceSettings.onlineMinDurationMins}
-                        onChange={(e) => setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, onlineMinDurationMins: Number(e.target.value) } }))}
+                        onKeyDown={(e) => {
+                          if (['e', 'E', '+', '-', '.'].includes(e.key)) e.preventDefault();
+                        }}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/\D/g, '');
+                          if (raw === '') {
+                            setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, onlineMinDurationMins: '' } }));
+                          } else {
+                            const val = Math.min(720, Math.max(0, Number(raw)));
+                            setForm(f => ({ ...f, attendanceSettings: { ...f.attendanceSettings, onlineMinDurationMins: val } }));
+                          }
+                        }}
                         placeholder="0"
-                        className="block w-full px-3 py-2 border border-gray-300 rounded-lg bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={`block w-full px-3 py-2 border rounded-lg bg-white shadow-sm focus:outline-none focus:ring-2 ${
+                          form.attendanceSettings.onlineMinDurationMins === '' ||
+                          Number(form.attendanceSettings.onlineMinDurationMins) < 0 ||
+                          Number(form.attendanceSettings.onlineMinDurationMins) > 720
+                            ? 'border-red-400 focus:ring-red-400'
+                            : 'border-gray-300 focus:ring-indigo-500'
+                        }`}
                       />
-                      <p className="mt-1 text-xs text-gray-500">0 = any join counts. Set e.g. 30 to require 30 mins in Google Meet.</p>
+                      {form.attendanceSettings.onlineMinDurationMins === '' ||
+                      Number(form.attendanceSettings.onlineMinDurationMins) < 0 ||
+                      Number(form.attendanceSettings.onlineMinDurationMins) > 720 ? (
+                        <p className="mt-1 text-xs text-red-600 font-medium">Duration must be between 0 and 720 minutes.</p>
+                      ) : (
+                        <p className="mt-1 text-xs text-gray-500">0 = any join counts. Set e.g. 30 to require 30 mins in Google Meet (max 720 mins).</p>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2102,6 +2202,19 @@ const ScheduleForm = ({
               </div>
 
               {/* Mock Interviews Section */}
+              {(() => {
+                const todayMidnight = new Date();
+                todayMidnight.setHours(0, 0, 0, 0);
+                const todayStr = toCalendarDateInput(todayMidnight);
+                const startParsed = form.startDate ? parseCalendarDateNoon(form.startDate) : null;
+                if (startParsed) startParsed.setHours(0, 0, 0, 0);
+                const mockMinDate = startParsed && startParsed > todayMidnight ? startParsed : todayMidnight;
+                const mockMinDateStr = toCalendarDateInput(mockMinDate);
+                const endParsed = form.endDate ? parseCalendarDateNoon(form.endDate) : null;
+                if (endParsed) endParsed.setHours(0, 0, 0, 0);
+                const mockMaxDate = endParsed && endParsed >= mockMinDate ? endParsed : undefined;
+
+                return (
               <div className="bg-indigo-50 p-5 rounded-xl border border-indigo-200 mt-6 mb-6">
                 <h4 className="text-lg font-semibold text-indigo-900 mb-4 flex items-center">
                    🎯 Scheduled Mock Interviews
@@ -2159,9 +2272,17 @@ const ScheduleForm = ({
                                  <CustomDatePicker
                                     value={dateInputValue}
                                     disabled={readOnly}
+                                    minDate={mockMinDate}
+                                    maxDate={mockMaxDate}
                                     onChange={(e) => {
+                                       const picked = e.target.value;
+                                       if (picked && picked < todayStr) {
+                                          setError('Mock interview date cannot be a previous date. Please select today or a future date.');
+                                          return;
+                                       }
+                                       setError(null);
                                        const updated = [...mockInterviews];
-                                       updated[idx].date = e.target.value;
+                                       updated[idx].date = picked;
                                        setMockInterviews(updated);
                                     }}
                                   />
@@ -2235,16 +2356,18 @@ const ScheduleForm = ({
                          const nextWeekNum = mockInterviews.length > 0 
                              ? Math.max(...mockInterviews.map(m => m.weekNumber || 0)) + 3 
                              : 2;
-                         // Default to a date within the internship if possible
-                         const today = new Date();
-                         let defaultDate = toCalendarDateInput(today);
+                         let defaultDate = mockMinDateStr;
                          if (mockInterviews.length > 0 && mockInterviews[mockInterviews.length - 1].date) {
                              const prevDateStr = toCalendarDateInput(mockInterviews[mockInterviews.length - 1].date);
                              if (prevDateStr) {
                                 const [py, pm, pd] = prevDateStr.split('-').map(Number);
                                 const nextDate = new Date(py, pm - 1, pd + 21, 12, 0, 0);
-                                defaultDate = toCalendarDateInput(nextDate);
+                                const candidateStr = toCalendarDateInput(nextDate);
+                                defaultDate = candidateStr < mockMinDateStr ? mockMinDateStr : candidateStr;
                              }
+                         }
+                         if (form.endDate && defaultDate > form.endDate && form.endDate >= mockMinDateStr) {
+                             defaultDate = form.endDate;
                          }
 
                          setMockInterviews([...mockInterviews, {
@@ -2268,6 +2391,8 @@ const ScheduleForm = ({
                     </button>
                  )}
               </div>
+                );
+              })()}
 
               {/* Add Additional Day Section */}
               {!readOnly && (

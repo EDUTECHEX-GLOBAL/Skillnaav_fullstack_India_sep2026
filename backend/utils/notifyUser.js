@@ -7,6 +7,15 @@ const notifyUser = async (email, subject, bodyHtml, attachments = []) => {
     // Hosted logo URL for edutechex_logo-250w.png on Brevo's dedicated email asset CDN
     const logoUrl = "https://img.mailinblue.com/11399089/images/rnb/original/6ae1af262bd3da336905052f.png";
 
+    // Convert plain text with newlines to paragraphs if no HTML tags are present
+    const isHtml = /<[a-z][\s\S]*>/i.test(bodyHtml || "");
+    const processedBody = isHtml
+      ? bodyHtml
+      : String(bodyHtml || "")
+          .split(/\r?\n\r?\n/)
+          .map((para) => `<p style="margin: 0 0 12px; line-height: 1.6;">${para.trim().replace(/\r?\n/g, "<br/>")}</p>`)
+          .join("");
+
     // Always use the Edutechex template wrapper
     const htmlContent = `
       <div style="background-color: #f3f4f6; padding: 20px 10px;">
@@ -20,8 +29,8 @@ const notifyUser = async (email, subject, bodyHtml, attachments = []) => {
           <div style="height: 4px; background: linear-gradient(90deg, #f97316, #d946ef);"></div>
 
           <!-- Body -->
-          <div style="padding: 25px 20px; text-align: center; color: #333;">
-            ${bodyHtml}
+          <div style="padding: 25px 20px; color: #333;">
+            ${processedBody}
           </div>
 
           <!-- Footer -->

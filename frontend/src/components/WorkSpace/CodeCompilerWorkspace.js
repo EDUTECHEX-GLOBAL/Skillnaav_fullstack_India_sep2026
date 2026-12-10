@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import axios from "../../api/axiosInstance";
 import { getToolMeta } from "./toolCatalog";
-import { getStudentToken, syncStudentActivity } from "./activitySync";
+import { formatDueDateTime, getStudentToken, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 
 const LANG_FILENAMES = {
   cpp: "main.cpp",
@@ -457,8 +457,13 @@ ${buildConsoleBridgeScript()}
   };
 
   const isSandboxMode = !assignment?._id;
+  const pastDue = isAssignmentPastDue(assignment);
 
   const handleSubmit = async () => {
+    if (pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     if (!activeSubmittedCode || !activeSubmittedCode.trim()) {
       toast.warning("Please write some code before submitting your work.");
       return;
@@ -503,7 +508,7 @@ ${buildConsoleBridgeScript()}
   };
 
   return (
-    <div className="space-y-4 pb-20 sm:pb-12">
+    <div className="space-y-4 w-full min-w-0 pb-20 sm:pb-12">
       {/* Top Bar - Modern EduTechEx IDE Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0f172a] via-[#1e1b4b] to-[#312e81] px-4 py-2.5 sm:px-5 sm:py-3 text-white shadow-lg border border-slate-800">
         <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/10 blur-3xl" />
@@ -521,7 +526,7 @@ ${buildConsoleBridgeScript()}
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold tracking-tight text-white truncate">
+              <h2 className="text-base sm:text-lg font-bold tracking-tight text-white break-words">
                 {assignment?.title || toolMeta.name}
               </h2>
               <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
@@ -546,9 +551,14 @@ ${buildConsoleBridgeScript()}
               {assignment?.dueDate && (
                 <>
                   <span className="text-slate-500">·</span>
-                  <span className="inline-flex items-center gap-1 text-indigo-200">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      pastDue ? "text-rose-300 font-semibold" : "text-indigo-200"
+                    }`}
+                  >
                     <Clock className="h-3 w-3" />
-                    Due {new Date(assignment.dueDate).toLocaleDateString()}
+                    Due {formatDueDateTime(assignment.dueDate)}
+                    {pastDue ? " (Closed)" : ""}
                   </span>
                 </>
               )}
@@ -604,15 +614,22 @@ ${buildConsoleBridgeScript()}
             {/* Submit Work Button */}
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || pastDue}
               onClick={handleSubmit}
-              className="inline-flex h-8 flex-1 sm:flex-initial whitespace-nowrap items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white shadow-sm transition hover:from-blue-700 hover:to-indigo-700 active:scale-95 disabled:opacity-50"
+              title={pastDue ? "Submission deadline has passed" : ""}
+              className="inline-flex h-8 flex-1 sm:flex-initial whitespace-nowrap items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-white shadow-sm transition hover:from-blue-700 hover:to-indigo-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <>
                   <RotateCw className="h-3.5 w-3.5 animate-spin" />
                   <span className="hidden sm:inline">Submitting...</span>
                   <span className="sm:hidden">Submitting...</span>
+                </>
+              ) : pastDue ? (
+                <>
+                  <Send className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Deadline Passed</span>
+                  <span className="sm:hidden">Closed</span>
                 </>
               ) : (
                 <>
@@ -626,18 +643,36 @@ ${buildConsoleBridgeScript()}
         </div>
       </div>
 
-      {/* Task Instructions */}
-      {assignment?.instructions && (
-        <div className="rounded-2xl border border-indigo-100/90 bg-gradient-to-br from-indigo-50/70 via-white to-purple-50/40 p-4 sm:p-5 shadow-sm">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-950 mb-2">
-            <div className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] text-white font-bold shadow-sm">
-              📋
+      {/* Task Instructions & Expected Output */}
+      {(assignment?.instructions || assignment?.expectedOutput) && (
+        <div className="rounded-2xl border border-indigo-100/90 bg-gradient-to-br from-indigo-50/70 via-white to-purple-50/40 p-4 sm:p-5 shadow-sm space-y-3">
+          {assignment?.instructions && (
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-950 mb-2">
+                <div className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-[11px] text-white font-bold shadow-sm">
+                  📋
+                </div>
+                <span>Assignment Guidelines &amp; Requirements</span>
+              </div>
+              <div className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap leading-relaxed pl-7">
+                {assignment.instructions}
+              </div>
             </div>
-            <span>Assignment Guidelines &amp; Requirements</span>
-          </div>
-          <div className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap leading-relaxed pl-7">
-            {assignment.instructions}
-          </div>
+          )}
+
+          {assignment?.expectedOutput && String(assignment.expectedOutput).trim() && (
+            <div className={assignment?.instructions ? "pt-3 border-t border-indigo-100/80 pl-0 sm:pl-7" : ""}>
+              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 mb-1.5">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-600 text-[10px] text-white">
+                  ✓
+                </span>
+                <span>Expected Output</span>
+              </div>
+              <pre className="rounded-xl border border-emerald-200/80 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-emerald-300 whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                {assignment.expectedOutput}
+              </pre>
+            </div>
+          )}
         </div>
       )}
 
@@ -645,36 +680,39 @@ ${buildConsoleBridgeScript()}
       <div
         className={`${
           isFullscreen
-            ? "fixed inset-0 z-50 bg-[#07090e] p-3 sm:p-5 flex flex-col h-screen overflow-y-auto"
-            : ""
+            ? "fixed inset-0 z-[120] bg-[#07090e] p-2.5 sm:p-5 flex flex-col h-screen w-screen max-w-full overflow-y-auto overflow-x-hidden"
+            : "w-full min-w-0"
         }`}
       >
         {isFullscreen && (
-          <div className="flex items-center justify-between bg-[#161b22] border border-slate-800 rounded-xl px-4 py-2 mb-3 text-xs text-slate-300">
-            <span className="font-semibold text-white flex items-center gap-2">
-              <Code2 className="h-4 w-4 text-indigo-400" />
-              {screenLayout === "output"
-                ? "Fullscreen Terminal & Console Output"
-                : screenLayout === "editor"
-                ? "Fullscreen Code Editor"
-                : "Fullscreen Coding IDE & Console"}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161b22] border border-slate-800 rounded-xl px-3 sm:px-4 py-2 mb-3 text-xs text-slate-300">
+            <span className="font-semibold text-white flex items-center gap-2 min-w-0">
+              <Code2 className="h-4 w-4 text-indigo-400 shrink-0" />
+              <span className="truncate">
+                {screenLayout === "output"
+                  ? "Fullscreen Terminal & Console Output"
+                  : screenLayout === "editor"
+                  ? "Fullscreen Code Editor"
+                  : "Fullscreen Coding IDE & Console"}
+              </span>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
               <button
                 type="button"
                 onClick={() => setScreenLayout(screenLayout === "split" ? "output" : "split")}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-slate-200 hover:bg-slate-700 transition whitespace-nowrap"
               >
-                <Columns className="h-3.5 w-3.5 text-indigo-400" />
+                <Columns className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                 <span>{screenLayout === "split" ? "Focus Console" : "Split View"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsFullscreen(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-white hover:bg-indigo-700 transition whitespace-nowrap"
               >
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span>Exit Fullscreen (Esc)</span>
+                <Minimize2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Exit Fullscreen (Esc)</span>
+                <span className="sm:hidden">Exit (Esc)</span>
               </button>
             </div>
           </div>
@@ -701,11 +739,11 @@ ${buildConsoleBridgeScript()}
                   Code Editor Minimized ({isWebMode ? "Web Studio" : LANG_FILENAMES[language] || "main.cpp"})
                 </span>
               </div>
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end shrink-0">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end">
                 <button
                   type="button"
                   onClick={() => setScreenLayout("split")}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-slate-800 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-200 hover:bg-slate-700 transition cursor-pointer whitespace-nowrap"
                 >
                   <Columns className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                   <span>Split View</span>
@@ -713,7 +751,7 @@ ${buildConsoleBridgeScript()}
                 <button
                   type="button"
                   onClick={() => setScreenLayout("editor")}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-slate-800 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-200 hover:bg-slate-700 transition cursor-pointer whitespace-nowrap"
                 >
                   <Maximize2 className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                   <span className="hidden sm:inline">Maximize Editor</span>
@@ -722,11 +760,12 @@ ${buildConsoleBridgeScript()}
                 <button
                   type="button"
                   onClick={() => setIsFullscreen(!isFullscreen)}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition shadow-sm cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-indigo-600 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-white hover:bg-indigo-700 transition shadow-sm cursor-pointer whitespace-nowrap"
                   title={isFullscreen ? "Exit Fullscreen" : "Full Screen Console"}
                 >
                   {isFullscreen ? <Minimize2 className="h-3.5 w-3.5 shrink-0" /> : <Maximize className="h-3.5 w-3.5 shrink-0" />}
-                  <span>{isFullscreen ? "Exit" : "Full Screen"}</span>
+                  <span className="hidden sm:inline">{isFullscreen ? "Exit" : "Full Screen"}</span>
+                  <span className="sm:hidden">{isFullscreen ? "Exit" : "Fullscreen"}</span>
                 </button>
               </div>
             </div>
@@ -734,12 +773,12 @@ ${buildConsoleBridgeScript()}
 
           {/* Left: Code Editor with Mac-style IDE chrome */}
           {screenLayout !== "output" && (
-            <div className={`${screenLayout === "editor" ? "col-span-1" : "lg:col-span-7"} flex flex-col rounded-2xl border border-slate-800 bg-[#0d1117] shadow-lg overflow-hidden`}>
+            <div className={`${screenLayout === "editor" ? "col-span-1" : "lg:col-span-7"} min-w-0 flex flex-col rounded-2xl border border-slate-800 bg-[#0d1117] shadow-lg overflow-hidden`}>
           {/* Window Chrome Header */}
-          <div className="flex h-11 min-h-[44px] items-center justify-between gap-2 border-b border-slate-800/80 bg-[#161b22] px-3 sm:px-4 py-1.5 text-xs text-slate-300">
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+          <div className="flex min-h-[44px] flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 border-b border-slate-800/80 bg-[#161b22] px-2.5 sm:px-4 py-1.5 text-xs text-slate-300">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               {/* macOS window dots with active minimize / maximize controls */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setScreenLayout("split")}
@@ -790,13 +829,13 @@ ${buildConsoleBridgeScript()}
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-              <span className={`${screenLayout === "editor" ? "flex" : "hidden xl:flex"} items-center gap-1.5 text-[10px] font-medium text-emerald-400 shrink-0 whitespace-nowrap`}>
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
+              <span className={`${screenLayout === "editor" ? "hidden md:flex" : "hidden xl:flex"} items-center gap-1.5 text-[10px] font-medium text-emerald-400 shrink-0 whitespace-nowrap`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Auto-Sync
               </span>
-              <span className={`${screenLayout === "editor" ? "inline" : "hidden xl:inline"} text-[10px] text-slate-500`}>|</span>
-              <span className={`${screenLayout === "editor" ? "inline" : "hidden 2xl:inline"} text-[10px] text-slate-400 font-mono shrink-0 whitespace-nowrap`}>
+              <span className={`${screenLayout === "editor" ? "hidden md:inline" : "hidden xl:inline"} text-[10px] text-slate-500`}>|</span>
+              <span className={`${screenLayout === "editor" ? "hidden md:inline" : "hidden 2xl:inline"} text-[10px] text-slate-400 font-mono shrink-0 whitespace-nowrap`}>
                 {isWebMode ? "Web Studio" : LANG_DISPLAY[language] || language.toUpperCase()}
               </span>
               {!isWebMode && (
@@ -850,7 +889,7 @@ ${buildConsoleBridgeScript()}
                 else setSplitJs(v);
               }}
               spellCheck={false}
-              className={`${screenLayout === "editor" ? "min-h-[580px]" : "min-h-[460px]"} w-full flex-1 resize-y bg-[#0d1117] p-4 font-mono text-xs leading-6 text-slate-100 placeholder-slate-600 focus:outline-none`}
+              className={`${screenLayout === "editor" ? "min-h-[580px]" : "min-h-[460px]"} textarea-reset w-full flex-1 resize-y border-0 bg-[#0d1117] p-4 font-mono text-xs leading-6 text-slate-100 placeholder-slate-600 focus:outline-none`}
               placeholder={`Write ${webTab.toUpperCase()} code here...`}
             />
           ) : (
@@ -858,7 +897,7 @@ ${buildConsoleBridgeScript()}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               spellCheck={false}
-              className={`${screenLayout === "editor" ? "min-h-[580px]" : "min-h-[460px]"} w-full flex-1 resize-y bg-[#0d1117] p-4 font-mono text-xs leading-6 text-slate-100 placeholder-slate-600 focus:outline-none selection:bg-indigo-900 selection:text-white`}
+              className={`${screenLayout === "editor" ? "min-h-[580px]" : "min-h-[460px]"} textarea-reset w-full flex-1 resize-y border-0 bg-[#0d1117] p-4 font-mono text-xs leading-6 text-slate-100 placeholder-slate-600 focus:outline-none selection:bg-indigo-900 selection:text-white`}
               placeholder="Write your code here..."
             />
           )}
@@ -881,11 +920,11 @@ ${buildConsoleBridgeScript()}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end">
             <button
               type="button"
               onClick={() => setScreenLayout("split")}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition active:scale-95 cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-slate-800 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-200 hover:bg-slate-700 transition active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Columns className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
               <span>Split View</span>
@@ -893,7 +932,7 @@ ${buildConsoleBridgeScript()}
             <button
               type="button"
               onClick={() => setScreenLayout("output")}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition active:scale-95 cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-slate-800 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-200 hover:bg-slate-700 transition active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Maximize2 className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
               <span className="hidden sm:inline">Maximize Console</span>
@@ -905,11 +944,12 @@ ${buildConsoleBridgeScript()}
                 setScreenLayout("output");
                 setIsFullscreen(true);
               }}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition active:scale-95 shadow-sm cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-indigo-600 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-white hover:bg-indigo-700 transition active:scale-95 shadow-sm cursor-pointer whitespace-nowrap"
               title="Open Terminal & Console in Full Screen"
             >
               <Maximize className="h-3.5 w-3.5 shrink-0" />
-              <span>Full Screen</span>
+              <span className="hidden sm:inline">Full Screen</span>
+              <span className="sm:hidden">Fullscreen</span>
             </button>
           </div>
         </div>
@@ -917,7 +957,7 @@ ${buildConsoleBridgeScript()}
 
       {/* Right: Output / Web Preview */}
       {screenLayout !== "editor" && (
-        <div className={`${screenLayout === "output" ? "col-span-1" : "lg:col-span-5"} flex flex-col gap-3`}>
+        <div className={`${screenLayout === "output" ? "col-span-1" : "lg:col-span-5"} min-w-0 flex flex-col gap-3`}>
           {isWebMode ? (
             <>
               {/* Live Web Sandbox */}
@@ -1022,11 +1062,11 @@ ${buildConsoleBridgeScript()}
             </>
           ) : (
             /* Compiler Mode: Tabbed Console Output & Custom Input */
-            <div className="flex-1 flex flex-col rounded-2xl border border-slate-800 bg-[#0a0d14] shadow-lg overflow-hidden">
+            <div className="flex-1 min-w-0 flex flex-col rounded-2xl border border-slate-800 bg-[#0a0d14] shadow-lg overflow-hidden">
               {/* Tab Header */}
-              <div className="flex h-11 min-h-[44px] items-center justify-between gap-2 border-b border-slate-800/80 bg-[#161b22] px-3 sm:px-4 py-1.5 text-xs no-scrollbar">
+              <div className="flex min-h-[44px] flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 border-b border-slate-800/80 bg-[#161b22] px-2.5 sm:px-4 py-1.5 text-xs no-scrollbar">
                 {/* Left Tabs */}
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <button
                     type="button"
                     onClick={() => setRightPanelTab("output")}
@@ -1036,7 +1076,8 @@ ${buildConsoleBridgeScript()}
                         : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
                     }`}
                   >
-                    <span>Console Output</span>
+                    <span className="sm:hidden">Output</span>
+                    <span className="hidden sm:inline">Console Output</span>
                     {stdout && !compileError && (
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
                     )}
@@ -1128,7 +1169,7 @@ ${buildConsoleBridgeScript()}
                       value={stdin}
                       onChange={(e) => setStdin(e.target.value)}
                       placeholder="Enter test inputs here (e.g. sample numbers, strings)..."
-                      className="w-full rounded-xl border border-slate-800 bg-[#090d16] p-3 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="textarea-reset w-full min-h-[180px] rounded-xl border border-slate-800 bg-[#090d16] p-3 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">

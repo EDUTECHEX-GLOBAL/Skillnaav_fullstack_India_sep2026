@@ -2,6 +2,8 @@
 // Uses nodemailer. Set these env vars: EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASS or EMAIL_PASSWORD, EMAIL_FROM
 const { transporter } = require("./mailer");
 
+const EDUTECHEX_LOGO_URL = "https://img.mailinblue.com/11399089/images/rnb/original/6ae1af262bd3da336905052f.png";
+
 /**
  * Send a branded payment confirmation email after successful Razorpay capture.
  *
@@ -48,7 +50,9 @@ async function sendPaymentConfirmationEmail({
         <!-- Header -->
         <tr>
           <td style="background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:32px 40px;text-align:center;">
-            <p style="color:rgba(255,255,255,0.75);margin:0 0 4px;font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;">Edutechex</p>
+            <div style="display:inline-block;background:#ffffff;padding:8px 18px;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,0.12);margin-bottom:14px;">
+              <img src="${EDUTECHEX_LOGO_URL}" alt="Edutechex Logo" width="140" style="width:140px;max-width:100%;height:auto;display:block;border:0;outline:none;" />
+            </div>
             <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;">Payment Confirmed</h1>
             <p style="color:rgba(255,255,255,0.85);margin:6px 0 0;font-size:14px;">Thank you for subscribing to Edutechex Premium!</p>
           </td>
@@ -102,21 +106,17 @@ async function sendPaymentConfirmationEmail({
         </tr>
 
         <!-- CTA -->
+        ${invoiceUrl ? `
         <tr>
           <td style="padding:0 40px 32px;text-align:center;">
-            <a href="${process.env.APP_URL || "#"}/premium"
-               style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;padding:12px 32px;border-radius:8px;font-size:14px;font-weight:600;margin-right:10px;">
-              Go to my account
-            </a>
-            ${invoiceUrl ? `
             <a href="${invoiceUrl}"
                target="_blank"
-               style="display:inline-block;background:#f3f4f6;color:#374151;text-decoration:none;padding:12px 32px;border-radius:8px;font-size:14px;font-weight:600;border:1px solid #d1d5db;">
+               style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;padding:12px 32px;border-radius:8px;font-size:14px;font-weight:600;box-shadow:0 2px 4px rgba(99,102,241,0.25);">
               Download Invoice
             </a>
-            ` : ''}
           </td>
         </tr>
+        ` : ''}
 
         <!-- Footer -->
         <tr>
@@ -197,7 +197,9 @@ async function sendInternshipPaymentConfirmationEmail({
         <!-- Header -->
         <tr>
           <td style="background:linear-gradient(135deg,#0ea5e9,#6366f1);padding:32px 40px;text-align:center;">
-            <p style="color:rgba(255,255,255,0.75);margin:0 0 4px;font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;">Edutechex</p>
+            <div style="display:inline-block;background:#ffffff;padding:8px 18px;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,0.12);margin-bottom:14px;">
+              <img src="${EDUTECHEX_LOGO_URL}" alt="Edutechex Logo" width="140" style="width:140px;max-width:100%;height:auto;display:block;border:0;outline:none;" />
+            </div>
             <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;">Internship Fee Paid!</h1>
             <p style="color:rgba(255,255,255,0.85);margin:6px 0 0;font-size:14px;">Your internship seat is confirmed.</p>
           </td>
@@ -335,7 +337,9 @@ async function sendSchoolAdminPaymentConfirmationEmail({
         <!-- Header -->
         <tr>
           <td style="background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:32px 40px;text-align:center;">
-            <p style="color:rgba(255,255,255,0.75);margin:0 0 4px;font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;">Edutechex</p>
+            <div style="display:inline-block;background:#ffffff;padding:8px 18px;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,0.12);margin-bottom:14px;">
+              <img src="${EDUTECHEX_LOGO_URL}" alt="Edutechex Logo" width="140" style="width:140px;max-width:100%;height:auto;display:block;border:0;outline:none;" />
+            </div>
             <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;">Payment Confirmed</h1>
             <p style="color:rgba(255,255,255,0.85);margin:6px 0 0;font-size:14px;">Thank you for purchasing student licenses!</p>
           </td>

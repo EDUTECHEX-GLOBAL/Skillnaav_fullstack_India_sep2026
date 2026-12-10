@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import { io as ioClient } from "socket.io-client";
 import axios from "../../../../../api/axiosInstance";
 import {
   FaMapMarkerAlt,
@@ -11,8 +13,13 @@ import {
   FaChevronDown,
   FaChevronLeft,
   FaChevronRight,
+  FaComments,
 } from "react-icons/fa";
 import { AiOutlineStar, AiOutlineLike, AiOutlineDislike } from "react-icons/ai";
+import SchoolAdminInternshipQueriesModal from "./SchoolAdminInternshipQueriesModal";
+import { resolveSchoolAdminIdAsync } from "../../utils/schoolAdminIdentity";
+import NoticeModal from "../../utils/NoticeModal";
+import { formatInternshipCompensation } from "../../utils/internshipFormatters";
 
 const AI_API = "/api/ai";
 
@@ -29,6 +36,12 @@ const FILTER_GROUPS = [
       { value: "climate-tech", label: "Climate Tech" },
       { value: "biotech", label: "Biotech" },
       { value: "materials-science", label: "Materials Science" },
+      { value: "space-exploration", label: "Space Exploration" },
+      { value: "neurotechnology", label: "Neurotechnology" },
+      { value: "precision-agriculture", label: "Precision Agriculture" },
+      { value: "advanced-robotics", label: "Advanced Robotics" },
+      { value: "renewable-energy", label: "Renewable Energy" },
+      { value: "architecture-built-environment", label: "Architecture & Built Environment" },
     ],
   },
   {
@@ -98,25 +111,25 @@ const SkeletonCard = () => (
 );
 
 /* ─────────────────────────── EMPTY STATE ─────────────────────────── */
-const EmptyState = ({ query, onClear }) => (
+const EmptyState = ({ query, hasFilters, onClear }) => (
   <div className="col-span-full flex flex-col items-center justify-center py-20 text-center">
     <div className="w-20 h-20 rounded-full bg-purple-50 flex items-center justify-center mb-4">
       <FaSearch className="text-purple-300 text-2xl" />
     </div>
     <h3 className="text-lg font-semibold text-gray-700 mb-1">
-      {query ? `No results for "${query}"` : "No internships available"}
+      {query ? `No results for "${query}"` : hasFilters ? "No matching internships found" : "No internships available"}
     </h3>
     <p className="text-sm text-gray-400 mb-4">
-      {query
-        ? "Try a different keyword or clear the search."
+      {query || hasFilters
+        ? "Try adjusting your search or selected filters."
         : "Check back later for new opportunities."}
     </p>
-    {query && (
+    {(query || hasFilters) && (
       <button
         onClick={onClear}
         className="px-4 py-2 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition"
       >
-        Clear Search
+        {hasFilters && !query ? "Clear Filters" : query && hasFilters ? "Clear Search & Filters" : "Clear Search"}
       </button>
     )}
   </div>
@@ -233,7 +246,7 @@ const InternshipDetailsModal = ({ internship, onClose }) => {
                   Compensation
                 </p>
                 <p className="font-bold text-gray-900 text-sm leading-tight">
-                  {internship.pay || "Unpaid / Free"}
+                  {formatInternshipCompensation(internship)}
                 </p>
               </div>
             </div>
@@ -556,13 +569,17 @@ const Internships = () => {
     return () => document.removeEventListener("mousedown", handleGlobalClick);
   }, []);
   const hasActiveFilters = Object.values(activeFilters).some(Boolean);
-  const clearAllFilters = () =>
-    setActiveFilters({
-      sector: null,
-      internshipType: null,
-      internshipMode: null,
-      classification: null,
-    });
+  const EMPTY_FILTERS = {
+    sector: null,
+    internshipType: null,
+    internshipMode: null,
+    classification: null,
+  };
+  const clearAllFilters = () => {
+    setActiveFilters(EMPTY_FILTERS);
+    setPage(1);
+    fetchInternships(1, searchQuery, EMPTY_FILTERS);
+  };
 
   // Modal
   const [modalStatus, setModalStatus] = useState(null);
@@ -572,14 +589,104 @@ const Internships = () => {
 
   // Details Modal
   const [detailsInternship, setDetailsInternship] = useState(null);
+  const [notice, setNotice] = useState({ open: false, title: "", message: "" });
 
-  const fetchInternships = useCallback(async (pageNumber = 1, query = "") => {
+  // Student Doubts Modal
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [doubtCounts, setDoubtCounts] = useState({});
+  const [queriesInternship, setQueriesInternship] = useState(null);
+  const [isQueriesOpen, setIsQueriesOpen] = useState(false);
+
+  const fetchDoubtCounts = useCallback(async () => {
+    const schoolAdminId = await resolveSchoolAdminIdAsync();
+    if (!schoolAdminId) return;
+    try {
+      const { data } = await axios.get(`/api/internship-queries/school-admin/${schoolAdminId}/counts`);
+      setDoubtCounts(data?.counts || {});
+    } catch (err) {
+      console.error("Failed to fetch school admin doubt counts:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDoubtCounts();
+    const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || "http://localhost:5000";
+    const socket = ioClient(SOCKET_URL, { withCredentials: true });
+    const handleRefresh = () => fetchDoubtCounts();
+
+    socket.on("internshipQueryMessage", handleRefresh);
+    socket.on("schoolAdminDoubtNotification", handleRefresh);
+    window.addEventListener("schoolAdminQueriesRead", handleRefresh);
+
+    return () => {
+      socket.off("internshipQueryMessage", handleRefresh);
+      socket.off("schoolAdminDoubtNotification", handleRefresh);
+      window.removeEventListener("schoolAdminQueriesRead", handleRefresh);
+      socket.disconnect();
+    };
+  }, [fetchDoubtCounts]);
+
+  useEffect(() => {
+    const openDoubtFromUrl = searchParams.get("openDoubt");
+    const openDoubtFromStorage = sessionStorage.getItem("schoolAdminOpenDoubtsInternshipId");
+    const targetId = openDoubtFromUrl || openDoubtFromStorage;
+    if (!targetId) return;
+
+    const openTarget = async () => {
+      let target = internships.find((item) => String(item._id) === String(targetId));
+      if (!target) {
+        try {
+          const { data } = await axios.get(`/api/interns/${targetId}`);
+          target = data?.internship || data;
+        } catch (err) {
+          console.error("Failed to open school admin doubt modal:", err);
+        }
+      }
+      if (target && target._id) {
+        setQueriesInternship(target);
+        setIsQueriesOpen(true);
+      }
+      sessionStorage.removeItem("schoolAdminOpenDoubtsInternshipId");
+      if (openDoubtFromUrl) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete("openDoubt");
+        setSearchParams(nextParams, { replace: true });
+      }
+    };
+
+    openTarget();
+  }, [internships, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const handleOpenDoubtEvent = async (event) => {
+      const targetId = event?.detail?.internshipId;
+      if (!targetId) return;
+      let target = internships.find((item) => String(item._id) === String(targetId));
+      if (!target) {
+        try {
+          const { data } = await axios.get(`/api/interns/${targetId}`);
+          target = data?.internship || data;
+        } catch (_) {}
+      }
+      if (target && target._id) {
+        setQueriesInternship(target);
+        setIsQueriesOpen(true);
+      }
+    };
+    window.addEventListener("schoolAdminOpenInternshipDoubts", handleOpenDoubtEvent);
+    return () => window.removeEventListener("schoolAdminOpenInternshipDoubts", handleOpenDoubtEvent);
+  }, [internships]);
+
+  const fetchInternships = useCallback(async (pageNumber = 1, query = "", filters = activeFilters) => {
     try {
       setLoading(true);
       setError(null);
 
       const params = { page: pageNumber, limit: PAGE_SIZE };
       if (query && query.trim()) params.search = query.trim();
+      Object.entries(filters || {}).forEach(([key, val]) => {
+        if (val) params[key] = val;
+      });
 
       const response = await axios.get("/api/interns/approved", { params });
       const d = response.data;
@@ -601,11 +708,11 @@ const Internships = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Single mount effect — runs exactly once, no dependency races
   useEffect(() => {
-    fetchInternships(1, "");
+    fetchInternships(1, "", EMPTY_FILTERS);
     fetchSavedJobs();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -682,12 +789,12 @@ const Internships = () => {
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setPage(1);
-      fetchInternships(1, q);
+      fetchInternships(1, q, activeFilters);
     }, 350);
   };
 
   const handlePageChange = (newPage) => {
-    fetchInternships(newPage, searchQuery);
+    fetchInternships(newPage, searchQuery, activeFilters);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -695,19 +802,30 @@ const Internships = () => {
     // Try multiple possible token keys — whichever your auth flow stores
     const token =
       localStorage.getItem("schoolAdminToken") ||
+      sessionStorage.getItem("schoolAdminToken") ||
       localStorage.getItem("token") ||
       localStorage.getItem("authToken") ||
       localStorage.getItem("adminToken");
 
-    const schoolAdminId =
-      localStorage.getItem("schoolAdminId") || localStorage.getItem("adminId");
-
     if (!token) {
-      alert("Session expired. Please log in again.");
+      setNotice({
+        open: true,
+        title: "Session Expired",
+        message: "Session expired. Please log in again.",
+      });
       return;
     }
+
+    const schoolAdminId =
+      (await resolveSchoolAdminIdAsync()) ||
+      localStorage.getItem("adminId");
+
     if (!internshipId || !schoolAdminId) {
-      alert("Missing required data. Please login again.");
+      setNotice({
+        open: true,
+        title: "Missing Required Data",
+        message: "Missing required data. Please login again.",
+      });
       return;
     }
 
@@ -852,15 +970,15 @@ const Internships = () => {
                   </button>
 
                   {isOpen && (
-                    <div className="absolute left-0 right-0 top-full mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden py-1 max-h-60 overflow-y-auto">
+                    <div className="absolute left-0 top-full mt-1 min-w-full w-max max-w-[280px] bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden py-1 max-h-60 overflow-y-auto">
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveFilters((prev) => ({
-                            ...prev,
-                            [group.key]: null,
-                          }));
+                          const updatedFilters = { ...activeFilters, [group.key]: null };
+                          setActiveFilters(updatedFilters);
                           setOpenDropdownKey(null);
+                          setPage(1);
+                          fetchInternships(1, searchQuery, updatedFilters);
                         }}
                         className={`w-full text-left px-3 py-2 text-sm truncate transition hover:bg-purple-50 ${
                           !currentVal ? "font-semibold text-purple-700 bg-purple-50/60" : "text-gray-700"
@@ -873,11 +991,11 @@ const Internships = () => {
                           key={opt.value}
                           type="button"
                           onClick={() => {
-                            setActiveFilters((prev) => ({
-                              ...prev,
-                              [group.key]: opt.value,
-                            }));
+                            const updatedFilters = { ...activeFilters, [group.key]: opt.value };
+                            setActiveFilters(updatedFilters);
                             setOpenDropdownKey(null);
+                            setPage(1);
+                            fetchInternships(1, searchQuery, updatedFilters);
                           }}
                           className={`w-full text-left px-3 py-2 text-sm truncate transition hover:bg-purple-50 ${
                             currentVal === opt.value
@@ -920,7 +1038,7 @@ const Internships = () => {
           <div className="col-span-full text-center py-12">
             <p className="text-red-500 font-medium mb-3">{error}</p>
             <button
-              onClick={() => fetchInternships(page, debouncedQuery)}
+              onClick={() => fetchInternships(page, debouncedQuery, activeFilters)}
               className="px-5 py-2 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition"
             >
               Retry
@@ -932,11 +1050,13 @@ const Internships = () => {
         {!loading && !error && internships.length === 0 && (
           <EmptyState
             query={debouncedQuery}
+            hasFilters={hasActiveFilters}
             onClear={() => {
               setSearchQuery("");
+              setActiveFilters(EMPTY_FILTERS);
               clearTimeout(debounceRef.current);
               setPage(1);
-              fetchInternships(1, "");
+              fetchInternships(1, "", EMPTY_FILTERS);
             }}
           />
         )}
@@ -944,13 +1064,7 @@ const Internships = () => {
         {/* Cards */}
         {!loading &&
           !error &&
-          internships
-            .filter((item) =>
-              Object.entries(activeFilters).every(
-                ([key, val]) => !val || item[key] === val,
-              ),
-            )
-            .map((item) => (
+          internships.map((item) => (
               <div
                 key={item._id}
                 className="bg-white shadow-sm hover:shadow-md transition-shadow rounded-2xl p-5 relative border border-gray-100 flex flex-col"
@@ -1021,7 +1135,7 @@ const Internships = () => {
                   </div>
                   <div className="flex items-center gap-2">
                     <FaRupeeSign className="text-gray-400 shrink-0" />
-                    <span>{item.pay || "Unpaid / Free"}</span>
+                    <span>{formatInternshipCompensation(item)}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <FaLaptopHouse className="text-gray-400 shrink-0" />
@@ -1049,7 +1163,24 @@ const Internships = () => {
                 )}
 
                 {/* Footer */}
-                <div className="mt-4 flex justify-end items-center">
+                <div className="mt-4 flex justify-between items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQueriesInternship(item);
+                      setIsQueriesOpen(true);
+                    }}
+                    className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition cursor-pointer"
+                    title="View and reply to doubts from your school students"
+                  >
+                    <FaComments className="text-emerald-600" />
+                    <span>Student Doubts</span>
+                    {(doubtCounts[item._id] || 0) > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-emerald-600 text-white font-bold">
+                        {doubtCounts[item._id]}
+                      </span>
+                    )}
+                  </button>
                   <button
                     onClick={() => setDetailsInternship(item)}
                     className="text-purple-600 text-sm font-medium hover:text-purple-700 hover:underline transition"
@@ -1116,6 +1247,25 @@ const Internships = () => {
           onClose={() => setDetailsInternship(null)}
         />
       )}
+
+      {/* School Admin Student Doubts Modal */}
+      <SchoolAdminInternshipQueriesModal
+        isOpen={isQueriesOpen}
+        internship={queriesInternship}
+        onClose={() => {
+          setIsQueriesOpen(false);
+          setQueriesInternship(null);
+          fetchDoubtCounts();
+        }}
+      />
+
+      {/* Custom Notification Modal */}
+      <NoticeModal
+        open={notice.open}
+        title={notice.title}
+        message={notice.message}
+        onClose={() => setNotice({ open: false, title: "", message: "" })}
+      />
     </div>
   );
 };

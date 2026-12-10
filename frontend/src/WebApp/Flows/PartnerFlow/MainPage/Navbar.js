@@ -17,22 +17,25 @@ import { partnerFlowQuestions } from "../../../../components/FeedbackModal/quest
 const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
   const { handleSelectTab } = useTabContext();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadSummary, setUnreadSummary] = useState({ totalUnread: 0, conversations: [] });
+  const [unreadDoubts, setUnreadDoubts] = useState({ totalUnread: 0, queries: [] });
+  const [inAppNotifications, setInAppNotifications] = useState([]);
   const [userInfo, setUserInfo] = useState({ name: "", email: "", planType: "", profileImage: "" });
   const dropdownRef = useRef(null);
-  const notificationsRef = useRef(null);
   const navigate = useNavigate();
 
   const { openFeedback } = useFeedback();
 
   const getPartnerId = useCallback(() => {
-    const direct = localStorage.getItem("partnerId") || localStorage.getItem("partner_id");
+    const direct =
+      localStorage.getItem("partnerId") ||
+      localStorage.getItem("partner_id") ||
+      sessionStorage.getItem("partnerId");
     if (direct) return direct;
 
-    for (const key of ["userInfo", "partnerInfo", "partner", "user"]) {
+    for (const key of ["partnerInfo", "userInfo", "partnerData", "partner", "user"]) {
       try {
-        const parsed = JSON.parse(localStorage.getItem(key) || "null");
+        const parsed = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || "null");
         const id = parsed?._id || parsed?.id || parsed?.partnerId;
         if (id) return id;
       } catch (_) {}
@@ -41,16 +44,89 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
     return null;
   }, []);
 
-  const fetchUnreadSummary = useCallback(async () => {
-    const partnerId = getPartnerId();
+  const fetchUnreadSummary = useCallback(async (explicitPartnerId) => {
+    let partnerId = explicitPartnerId || getPartnerId();
+    if (!partnerId) {
+      try {
+        const token = localStorage.getItem("token");
+        if (token) {
+          const profRes = await axios.get("/api/partners/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const prof = profRes.data?.user || profRes.data;
+          if (prof?._id) {
+            partnerId = prof._id;
+            localStorage.setItem("partnerId", prof._id);
+          }
+        }
+      } catch (_) {}
+    }
+
     if (!partnerId) return;
 
     try {
-      const { data } = await axios.get(`/api/chats/unread/partner/${partnerId}`);
+      const [chatRes, countRes, inAppRes] = await Promise.all([
+        axios
+          .get(`/api/chats/unread/partner/${partnerId}`)
+          .catch(() => ({ data: { totalUnread: 0, conversations: [] } })),
+        axios
+          .get(`/api/internship-queries/partner/${partnerId}/counts`)
+          .catch(() => ({ data: { counts: {}, totalUnread: 0, queries: [] } })),
+        axios
+          .get(`/api/notifications/${partnerId}`)
+          .catch(() => ({ data: { notifications: [] } })),
+      ]);
+
+      const countData = countRes.data || {};
+      const countsObj = countData.counts || {};
+      const calculatedTotal = Object.values(countsObj).reduce(
+        (sum, n) => sum + (Number(n) || 0),
+        0
+      );
+      let doubtsTotal =
+        countData.totalUnread !== undefined && countData.totalUnread !== null
+          ? Number(countData.totalUnread)
+          : calculatedTotal;
+
+      let queriesList = Array.isArray(countData.queries) ? countData.queries : [];
+
+      // If queries array is empty but there are unread doubts in countsObj:
+      if (queriesList.length === 0 && doubtsTotal > 0) {
+        try {
+          const summaryRes = await axios.get(`/api/internship-queries/partner/${partnerId}/unread-summary`);
+          if (Array.isArray(summaryRes.data?.queries) && summaryRes.data.queries.length > 0) {
+            queriesList = summaryRes.data.queries;
+            doubtsTotal = Number(summaryRes.data.totalUnread) || doubtsTotal;
+          }
+        } catch (_) {}
+      }
+
+      // If queriesList is still empty but doubtsTotal > 0, generate fallback items so user can click to open doubts
+      if (queriesList.length === 0 && doubtsTotal > 0) {
+        queriesList = Object.entries(countsObj)
+          .filter(([_, unread]) => Number(unread) > 0)
+          .map(([intId, unread]) => ({
+            _id: intId,
+            internshipId: intId,
+            unreadCountForPartner: Number(unread),
+            studentName: "Student Query",
+            jobTitle: "Internship",
+            lastMessage: "You have unread doubts from student(s).",
+            lastMessageAt: new Date().toISOString(),
+          }));
+      }
+
       setUnreadSummary({
-        totalUnread: data?.totalUnread || 0,
-        conversations: data?.conversations || [],
+        totalUnread: chatRes.data?.totalUnread || 0,
+        conversations: chatRes.data?.conversations || [],
       });
+      setUnreadDoubts({
+        totalUnread: doubtsTotal,
+        queries: queriesList,
+      });
+      if (inAppRes.data?.notifications) {
+        setInAppNotifications(inAppRes.data.notifications);
+      }
     } catch (err) {
       console.error("fetchPartnerUnreadSummary:", err);
     }
@@ -72,8 +148,6 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
   const fetchPremiumStatus = useCallback(async () => {
     try {
       // Login saves the token under the key "token" (plain string, no JSON).
-      // The previous code used JSON.parse(localStorage.getItem("userToken")) which
-      // (a) read the wrong key "userToken" and (b) unnecessarily JSON-parsed a plain string.
       const token = localStorage.getItem("token");
       if (!token) return;
 
@@ -85,9 +159,14 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
       const resp = data?.user ? data.user : data;
       if (!resp) return;
 
+      if (resp._id) {
+        localStorage.setItem("partnerId", resp._id);
+      }
+
       const existingInfo = JSON.parse(localStorage.getItem("partnerInfo")) || JSON.parse(localStorage.getItem("userInfo")) || {};
       const updatedUser = {
         ...existingInfo,
+        _id:               resp._id          || existingInfo._id,
         isPremium:         resp.isPremium,
         planType:          resp.planType,
         premiumExpiration: resp.premiumExpiration,
@@ -101,6 +180,11 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
 
       localStorage.setItem("partnerInfo", JSON.stringify(updatedUser));
       setUserInfo((prev) => ({ ...prev, ...updatedUser }));
+
+      // Fetch unread summary immediately with the verified partner ID
+      if (resp._id) {
+        fetchUnreadSummary(resp._id);
+      }
     } catch (error) {
       console.error("Failed to fetch premium status:", error);
       if (error?.response?.status === 401) {
@@ -116,7 +200,7 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
         navigate("/partner/login");
       }
     }
-  }, [navigate]);
+  }, [navigate, fetchUnreadSummary]);
 
   // Sync on mount, on tab focus, on localStorage change, and on custom partnerUpdated events
   useEffect(() => {
@@ -196,42 +280,105 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
       });
     };
 
+    const onDoubtUpdate = () => {
+      fetchUnreadSummary();
+    };
+
     socket.on("connect", handleConnect);
     socket.on("partner:updated", onPartnerUpdated);
     socket.on("chatUnreadUpdated", onUnreadUpdated);
+    socket.on("internshipQueryMessage", onDoubtUpdate);
+
+    const onQueriesRead = () => fetchUnreadSummary();
+    window.addEventListener("partnerQueriesRead", onQueriesRead);
+    window.addEventListener("partnerNotificationsUpdated", onQueriesRead);
+
+    // Guaranteed fallback polling every 10 seconds
+    const pollTimer = setInterval(() => {
+      fetchUnreadSummary();
+    }, 10000);
 
     return () => {
       socket.off("connect", handleConnect);
       socket.off("partner:updated", onPartnerUpdated);
       socket.off("chatUnreadUpdated", onUnreadUpdated);
+      socket.off("internshipQueryMessage", onDoubtUpdate);
+      window.removeEventListener("partnerQueriesRead", onQueriesRead);
+      window.removeEventListener("partnerNotificationsUpdated", onQueriesRead);
+      clearInterval(pollTimer);
       socket.disconnect();
     };
-  }, [getPartnerId]);
+  }, [getPartnerId, fetchUnreadSummary]);
 
-  const openMessageChat = (conversation) => {
-    const internshipId = conversation?.internshipId || conversation?.internship?._id;
-    if (!internshipId) return;
+  const unifiedNotifications = (() => {
+    const list = [];
 
-    sessionStorage.setItem("partnerOpenChatInternshipId", internshipId);
-    setNotificationsOpen(false);
-    handleSelectTab("messages");
-    navigate("/partner-main-page/messages");
-    window.dispatchEvent(new CustomEvent("partnerOpenInternshipChat", { detail: { internshipId } }));
-  };
-
-  const formatNotificationTime = (value) => {
-    if (!value) return "";
-    return new Date(value).toLocaleString([], {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
+    // 1. Doubts
+    (unreadDoubts.queries || []).forEach((item) => {
+      const isUnread = (Number(item.unreadCountForPartner) || 0) > 0;
+      list.push({
+        _id: `doubt-${item._id || item.internshipId}`,
+        kind: "doubt",
+        title: `Student Doubt • ${item.jobTitle || "Internship"}`,
+        message: item.studentName
+          ? `${item.studentName}: "${item.lastMessage || "Asked a question"}"`
+          : `"${item.lastMessage || "Asked a question"}"`,
+        isRead: !isUnread,
+        unreadCount: item.unreadCountForPartner || 0,
+        createdAt: item.lastMessageAt || new Date().toISOString(),
+        raw: item,
+      });
     });
-  };
+
+    // 2. Chat review
+    (unreadSummary.conversations || []).forEach((item) => {
+      const isUnread = (Number(item.unreadCount) || 0) > 0;
+      list.push({
+        _id: `chat-${item.internshipId}`,
+        kind: "chat",
+        title: `Admin Review Chat • ${item.internship?.jobTitle || "Internship"}`,
+        message: item.latestMessage?.message || item.latestMessage?.fileName || "New message from Admin",
+        isRead: !isUnread,
+        unreadCount: item.unreadCount || 0,
+        createdAt: item.latestAt || new Date().toISOString(),
+        raw: item,
+      });
+    });
+
+    // 3. In-App Notifications
+    (inAppNotifications || []).forEach((item) => {
+      const isAlreadyRead = Boolean(item.isRead || item.read);
+      if (item.link && item.link.includes("openDoubt")) {
+        if (isAlreadyRead) return;
+        const match = item.link.match(/openDoubt=([a-f0-9]{24})/i);
+        const intId = match ? match[1] : null;
+        if (intId && list.some((x) => x.raw?.internshipId === intId)) {
+          return;
+        }
+      }
+      list.push({
+        _id: `inapp-${item._id}`,
+        kind: "inapp",
+        title: item.title || "Notification",
+        message: item.message,
+        isRead: isAlreadyRead,
+        unreadCount: isAlreadyRead ? 0 : 1,
+        createdAt: item.createdAt,
+        link: item.link,
+        raw: item,
+      });
+    });
+
+    list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    return list;
+  })();
+
+  const totalUnreadCount =
+    unifiedNotifications.filter((n) => !n.isRead).length ||
+    (unreadSummary.totalUnread + unreadDoubts.totalUnread);
 
   const handleUserClick = (e) => {
     e?.stopPropagation();
-    setNotificationsOpen(false);
     if (onCloseSidebar) onCloseSidebar();
     setIsDropdownOpen((prev) => !prev);
   };
@@ -321,7 +468,6 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
   useEffect(() => {
     if (isSidebarOpen) {
       setIsDropdownOpen(false);
-      setNotificationsOpen(false);
     }
   }, [isSidebarOpen]);
 
@@ -330,9 +476,6 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsDropdownOpen(false);
-      }
-      if (notificationsRef.current && !notificationsRef.current.contains(event.target)) {
-        setNotificationsOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -353,10 +496,9 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
         <button
           onClick={() => {
             setIsDropdownOpen(false);
-            setNotificationsOpen(false);
             if (onToggleSidebar) onToggleSidebar();
           }}
-          className="md:hidden w-10 h-10 rounded-full border border-gray-200 bg-white text-teal-600 hover:bg-teal-50 transition flex items-center justify-center shadow-sm shrink-0"
+          className="lg:hidden w-10 h-10 rounded-full border border-gray-200 bg-white text-teal-600 hover:bg-teal-50 transition flex items-center justify-center shadow-sm shrink-0"
           aria-label="Toggle navigation menu"
         >
           <FontAwesomeIcon icon={faBars} className="text-lg" />
@@ -364,17 +506,19 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
         <img
           src={logo}
           alt="Edutechex Logo"
-          className="h-[42px] sm:h-[46px] w-auto max-w-[160px] sm:max-w-[190px] object-contain ml-0.5 sm:ml-2"
+          className="h-[42px] sm:h-[46px] w-auto max-w-[150px] sm:max-w-[190px] object-contain ml-0.5 sm:ml-2"
         />
       </div>
 
       {/* Right: User info + dropdown */}
       <div className="relative flex items-center gap-2 sm:gap-3 ml-auto shrink-0">
         {userInfo.name && (
-          <div className="order-2 hidden sm:flex flex-col items-end min-w-[90px] min-h-[40px] justify-center">
-            <span className="text-gray-800 text-sm">{userInfo.name}</span>
+          <div className="order-2 hidden md:flex flex-col items-end max-w-[130px] lg:max-w-[200px] min-h-[40px] justify-center">
+            <span className="text-gray-800 text-sm font-medium truncate w-full text-right" title={userInfo.name}>
+              {userInfo.name}
+            </span>
             <span
-              className={`mt-1 px-2 py-0.5 text-xs font-medium rounded-full transition-opacity duration-200
+              className={`mt-0.5 px-2 py-0.5 text-xs font-medium rounded-full transition-opacity duration-200 truncate
                 ${displayPlan ? "opacity-100" : "opacity-0"}
                 ${
                   isPremiumExpired                ? "bg-red-100 text-red-700"       :
@@ -390,82 +534,24 @@ const Navbar = ({ onToggleSidebar, isSidebarOpen, onCloseSidebar }) => {
         )}
 
         {/* Unread message notifications */}
-        <div className="relative order-1" ref={notificationsRef}>
+        <div className="relative order-1">
           <button
             onClick={() => {
               setIsDropdownOpen(false);
               if (onCloseSidebar) onCloseSidebar();
-              setNotificationsOpen((prev) => !prev);
+              handleSelectTab("notifications");
+              navigate("/partner-main-page/notifications");
             }}
-            className="relative focus:outline-none w-10 h-10 flex items-center justify-center rounded-full bg-gray-100 hover:bg-gray-200 transition shrink-0"
-            aria-label="Open unread message notifications"
+            className="relative focus:outline-none w-10 h-10 flex items-center justify-center rounded-full bg-gray-100 hover:bg-gray-200 transition shrink-0 cursor-pointer"
+            aria-label="Open notifications"
           >
             <FontAwesomeIcon icon={faBell} className="text-gray-700 text-lg" />
-            {unreadSummary.totalUnread > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white">
-                {unreadSummary.totalUnread > 99 ? "99+" : unreadSummary.totalUnread}
+            {totalUnreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow-xs">
+                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
               </span>
             )}
           </button>
-
-          {notificationsOpen && (
-            <div className="absolute -right-12 sm:right-0 top-10 mt-2 bg-white shadow-xl rounded-2xl border border-gray-200 z-50 w-[calc(100vw-24px)] sm:w-80 max-w-[360px] overflow-hidden">
-              <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between bg-slate-50/50">
-                <div>
-                  <p className="text-sm font-bold text-gray-900">Unread Messages</p>
-                  <p className="text-xs text-gray-500">{unreadSummary.totalUnread} unread message{unreadSummary.totalUnread === 1 ? "" : "s"}</p>
-                </div>
-                {unreadSummary.totalUnread > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-600 text-[11px] font-bold">
-                    {unreadSummary.totalUnread} new
-                  </span>
-                )}
-              </div>
-
-              <div className="max-h-80 overflow-y-auto">
-                {unreadSummary.conversations.length === 0 ? (
-                  <div className="px-4 py-8 text-center text-sm text-gray-500">
-                    No unread messages.
-                  </div>
-                ) : (
-                  unreadSummary.conversations.map((item) => (
-                    <button
-                      key={item.internshipId}
-                      onClick={() => openMessageChat(item)}
-                      className="w-full text-left px-4 py-3 hover:bg-indigo-50 transition border-b border-gray-100 last:border-b-0"
-                    >
-                      <div className="flex items-start gap-3">
-                        <img
-                          src={item.internship?.imgUrl || logo}
-                          alt={item.internship?.companyName || "Internship"}
-                          className="w-10 h-10 rounded-xl object-cover border border-gray-200"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-semibold text-gray-900 truncate">
-                              {item.internship?.jobTitle || "Internship Chat"}
-                            </p>
-                            <span className="shrink-0 rounded-full bg-red-100 text-red-700 text-[11px] font-bold px-2 py-0.5">
-                              {item.unreadCount}
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-500 truncate">
-                            {item.internship?.companyName || "Admin"}
-                          </p>
-                          <p className="mt-1 text-xs text-gray-700 truncate">
-                            {item.latestMessage?.message || item.latestMessage?.fileName || "New attachment"}
-                          </p>
-                          <p className="mt-1 text-[11px] text-gray-400">
-                            {formatNotificationTime(item.latestAt)}
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Profile image / fallback icon */}

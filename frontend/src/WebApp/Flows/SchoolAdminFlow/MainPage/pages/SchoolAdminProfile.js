@@ -2,6 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import axios from "../../../../../api/axiosInstance";
 import {
+  validateEmail,
+  validateContactPhone,
+  validatePostalCode,
+  validateContactName,
+} from "../../../../../utils/validators";
+import {
   FaSchool, FaMapMarkerAlt, FaCity, FaGlobe, FaUserTie,
   FaEnvelope, FaPhone, FaAddressCard, FaFlag, FaEdit,
   FaLanguage, FaClipboardList
@@ -27,6 +33,11 @@ const SchoolAdminProfile = () => {
   });
 
   const [isEditing, setIsEditing] = useState(false);
+  const [statusModal, setStatusModal] = useState(null);
+  const [contactPersonError, setContactPersonError] = useState("");
+  const [contactEmailError, setContactEmailError] = useState("");
+  const [contactPhoneError, setContactPhoneError] = useState("");
+  const [postalCodeError, setPostalCodeError] = useState("");
 
   const fetchProfile = async () => {
     try {
@@ -44,19 +55,83 @@ const SchoolAdminProfile = () => {
     fetchProfile();
   }, []);
 
+  useEffect(() => {
+    if (!statusModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setStatusModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [statusModal]);
+
   const handleCancel = () => {
     fetchProfile();
+    setContactPersonError("");
+    setContactEmailError("");
+    setContactPhoneError("");
+    setPostalCodeError("");
     setIsEditing(false);
   };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (name === "contactPerson") {
+      setContactPersonError(validateContactName(value));
+    }
+    if (name === "contactEmail") {
+      setContactEmailError(validateEmail(value));
+    }
+    if (name === "contactPhone") {
+      setContactPhoneError(
+        validateContactPhone(value, formData.country || "India")
+      );
+    }
+    if (name === "postalCode") {
+      setPostalCodeError(validatePostalCode(value, formData.country || "India"));
+    }
+    if (name === "country") {
+      if (formData.contactPhone && formData.contactPhone.trim()) {
+        setContactPhoneError(validateContactPhone(formData.contactPhone, value || "India"));
+      }
+      if (formData.postalCode && formData.postalCode.trim()) {
+        setPostalCodeError(validatePostalCode(formData.postalCode, value || "India"));
+      }
+    }
   };
 
-  const handleEditToggle = () => setIsEditing(true);
+  const handleEditToggle = () => {
+    setIsEditing(true);
+    const activeCountry = formData.country || "India";
+    if (formData.postalCode !== undefined && String(formData.postalCode).trim()) {
+      setPostalCodeError(validatePostalCode(formData.postalCode, activeCountry));
+    }
+    if (formData.contactPerson !== undefined && String(formData.contactPerson).trim()) {
+      setContactPersonError(validateContactName(formData.contactPerson));
+    }
+    if (formData.contactEmail !== undefined && String(formData.contactEmail).trim()) {
+      setContactEmailError(validateEmail(formData.contactEmail));
+    }
+    if (formData.contactPhone !== undefined && String(formData.contactPhone).trim()) {
+      setContactPhoneError(validateContactPhone(formData.contactPhone, activeCountry));
+    }
+  };
 
   const handleUpdate = async () => {
+    const activeCountry = formData.country || "India";
+    const postalErr = validatePostalCode(formData.postalCode, activeCountry);
+    const personErr = validateContactName(formData.contactPerson);
+    const emailErr = validateEmail(formData.contactEmail);
+    const phoneErr = validateContactPhone(formData.contactPhone, activeCountry);
+
+    setPostalCodeError(postalErr || "");
+    setContactPersonError(personErr || "");
+    setContactEmailError(emailErr || "");
+    setContactPhoneError(phoneErr || "");
+
+    if (postalErr || personErr || emailErr || phoneErr) {
+      return;
+    }
     try {
       const token = localStorage.getItem("schoolAdminToken");
       await axios.put("/api/school-admin/update-profile", formData, {
@@ -64,11 +139,19 @@ const SchoolAdminProfile = () => {
           Authorization: `Bearer ${token}`,
         },
       });
-      alert("Profile updated!");
+      setStatusModal({
+        type: "success",
+        title: "Profile Updated",
+        message: "Profile updated successfully!",
+      });
       setIsEditing(false);
     } catch (error) {
       console.error("Update failed", error);
-      alert("Failed to update profile.");
+      setStatusModal({
+        type: "error",
+        title: "Update Failed",
+        message: error?.response?.data?.message || "Failed to update profile.",
+      });
     }
   };
 
@@ -134,14 +217,66 @@ const SchoolAdminProfile = () => {
           <InfoSection title="Location Details">
             <IconInput icon={<FaCity />} label="City" name="city" value={formData.city} editable={isEditing} onChange={handleChange} />
             <IconInput icon={<FaMapMarkerAlt />} label="Province" name="province" value={formData.province} editable={isEditing} onChange={handleChange} />
-            <IconInput icon={<FaAddressCard />} label="Postal Code" name="postalCode" value={formData.postalCode} editable={isEditing} onChange={handleChange} />
+            <div>
+              <IconInput
+                icon={<FaAddressCard />}
+                label="Postal Code"
+                name="postalCode"
+                value={formData.postalCode}
+                editable={isEditing}
+                onChange={handleChange}
+                error={isEditing ? postalCodeError : ""}
+              />
+              {isEditing && postalCodeError && (
+                <p className="text-red-500 text-xs mt-1 pl-6">{postalCodeError}</p>
+              )}
+            </div>
             <IconInput icon={<FaGlobe />} label="Country" name="country" value={formData.country} editable={isEditing} onChange={handleChange} />
           </InfoSection>
 
           <InfoSection title="Contact Information">
-            <IconInput icon={<FaUserTie />} label="Contact Person" name="contactPerson" value={formData.contactPerson} editable={isEditing} onChange={handleChange} />
-            <IconInput icon={<FaEnvelope />} label="Contact Email" name="contactEmail" value={formData.contactEmail} editable={isEditing} onChange={handleChange} />
-            <IconInput icon={<FaPhone />} label="Contact Phone" name="contactPhone" value={formData.contactPhone} editable={isEditing} onChange={handleChange} />
+            <div>
+              <IconInput
+                icon={<FaUserTie />}
+                label="Contact Person"
+                name="contactPerson"
+                value={formData.contactPerson}
+                editable={isEditing}
+                onChange={handleChange}
+                error={isEditing ? contactPersonError : ""}
+              />
+              {isEditing && contactPersonError && (
+                <p className="text-red-500 text-xs mt-1 pl-6">{contactPersonError}</p>
+              )}
+            </div>
+            <div>
+              <IconInput
+                icon={<FaEnvelope />}
+                label="Contact Email"
+                name="contactEmail"
+                value={formData.contactEmail}
+                editable={isEditing}
+                onChange={handleChange}
+                error={isEditing ? contactEmailError : ""}
+              />
+              {isEditing && contactEmailError && (
+                <p className="text-red-500 text-xs mt-1 pl-6">{contactEmailError}</p>
+              )}
+            </div>
+            <div>
+              <IconInput
+                icon={<FaPhone />}
+                label="Contact Phone"
+                name="contactPhone"
+                value={formData.contactPhone}
+                editable={isEditing}
+                onChange={handleChange}
+                error={isEditing ? contactPhoneError : ""}
+              />
+              {isEditing && contactPhoneError && (
+                <p className="text-red-500 text-xs mt-1 pl-6">{contactPhoneError}</p>
+              )}
+            </div>
           </InfoSection>
 
           <div>
@@ -178,6 +313,51 @@ const SchoolAdminProfile = () => {
           </div>
         </motion.div>
       </motion.div>
+
+      {/* Centered Status Notification Modal */}
+      {statusModal && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 font-poppins"
+          onClick={() => setStatusModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="school-profile-status-title"
+            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center border border-gray-100 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {statusModal.type === "success" ? (
+              <div className="w-14 h-14 mx-auto mb-4 bg-green-100 text-green-600 rounded-full flex items-center justify-center shadow-inner">
+                <svg className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+            ) : (
+              <div className="w-14 h-14 mx-auto mb-4 bg-red-100 text-red-600 rounded-full flex items-center justify-center shadow-inner">
+                <svg className="w-7 h-7" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </div>
+            )}
+            <h3 id="school-profile-status-title" className="text-lg font-bold text-gray-800 mb-1.5">
+              {statusModal.title}
+            </h3>
+            <p className="text-sm text-gray-600 mb-5">{statusModal.message}</p>
+            <button
+              type="button"
+              onClick={() => setStatusModal(null)}
+              className={`w-full py-2.5 rounded-xl text-sm font-semibold text-white transition-colors ${
+                statusModal.type === "success"
+                  ? "bg-blue-600 hover:bg-blue-700"
+                  : "bg-red-600 hover:bg-red-700"
+              }`}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -189,7 +369,7 @@ const InfoSection = ({ title, children }) => (
   </div>
 );
 
-const IconInput = ({ icon, label, name, value, editable, onChange }) => (
+const IconInput = ({ icon, label, name, value, editable, onChange, error = "" }) => (
   <motion.div
     className="flex items-center space-x-2"
     whileHover={{ scale: 1.02 }}
@@ -203,7 +383,7 @@ const IconInput = ({ icon, label, name, value, editable, onChange }) => (
         value={value}
         onChange={onChange}
         placeholder={label}
-        className="flex-1 p-2 border border-gray-300 rounded-md"
+        className={`flex-1 p-2 border rounded-md ${error ? "border-red-500" : "border-gray-300"}`}
       />
     ) : (
       <div className="flex-1 p-2 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-800">

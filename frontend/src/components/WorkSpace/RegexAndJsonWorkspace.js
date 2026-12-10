@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import axios from "../../api/axiosInstance";
 import { getToolMeta } from "./toolCatalog";
-import { getStudentToken, syncStudentActivity } from "./activitySync";
+import { getLatestSnapshotNote, getStudentToken, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 
 const parseInitialState = (raw) => {
   try {
@@ -41,7 +41,7 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
   const [testText, setTestText] = useState(initial.testText);
   const [jsonText, setJsonText] = useState(initial.jsonText);
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
-  const [versionNote, setVersionNote] = useState("");
+  const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
@@ -152,8 +152,14 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
     return fd;
   };
 
+  const pastDue = isAssignmentPastDue(assignment);
+
   const handleSave = async (isFinal = false) => {
     if (!assignment?._id) return;
+    if (isFinal && pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     try {
       isFinal ? setSubmitting(true) : setSaving(true);
       const token = getStudentToken();
@@ -164,7 +170,6 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
         headers: { Authorization: `Bearer ${token}` },
       } : {});
       setSubmissionState(res.data.submission);
-      setVersionNote("");
       toast.success(isFinal ? "Regex & JSON work submitted!" : "Snapshot saved!");
       onUpdated && onUpdated(res.data.submission);
     } catch (err) {
@@ -199,11 +204,12 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || pastDue}
             onClick={() => handleSave(true)}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            title={pastDue ? "Submission deadline has passed" : ""}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? "Submitting..." : "Submit Work"}
+            {submitting ? "Submitting..." : pastDue ? "Deadline Passed" : "Submit Work"}
           </button>
         </div>
       </div>
@@ -217,7 +223,7 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Regex Tester */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">1. Regular Expression Tester</h3>
             <span
@@ -250,11 +256,11 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
             </div>
           )}
           <textarea
-            rows={5}
+            rows={6}
             value={testText}
             onChange={(e) => setTestText(e.target.value)}
             placeholder="Sample test text..."
-            className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-xs"
+            className="textarea-reset w-full flex-1 min-h-[140px] resize-y rounded-lg border border-slate-300 p-2.5 font-mono text-xs"
           />
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
             <div className="text-[11px] font-semibold text-slate-600 mb-1">Matched Tokens</div>
@@ -276,7 +282,7 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
         </div>
 
         {/* JSON Validator & Formatter */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">2. JSON Validator &amp; Formatter</h3>
             <div className="flex items-center gap-1.5">
@@ -304,11 +310,11 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
             {jsonEval.valid ? `✓ Valid JSON (${jsonEval.keyCount} root keys/items)` : `✕ ${jsonEval.error}`}
           </div>
           <textarea
-            rows={11}
+            rows={14}
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}
             spellCheck={false}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-300"
+            className="textarea-reset w-full flex-1 min-h-[280px] resize-y rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-300"
           />
         </div>
       </div>

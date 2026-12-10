@@ -107,13 +107,17 @@ router.put("/", async (req, res) => {
           updates[key] = number;
         }
       }
-      settings.securitySettings.set(updates);
+      Object.entries(updates).forEach(([key, value]) => {
+        settings.securitySettings[key] = value;
+      });
+      settings.markModified("securitySettings");
     }
 
     if (req.body.brandingSettings) {
       const { primaryColor, darkMode } = req.body.brandingSettings;
       if (primaryColor !== undefined) settings.brandingSettings.primaryColor = primaryColor;
       if (darkMode !== undefined) settings.brandingSettings.darkMode = Boolean(darkMode);
+      settings.markModified("brandingSettings");
     }
 
     if (req.body.notificationsSettings) {
@@ -121,6 +125,7 @@ router.put("/", async (req, res) => {
       Object.entries(updates).forEach(([key, value]) => {
         settings.notificationsSettings[key] = value;
       });
+      settings.markModified("notificationsSettings");
     }
 
     if (dataSettings) {

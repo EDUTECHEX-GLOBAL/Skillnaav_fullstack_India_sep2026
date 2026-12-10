@@ -25,6 +25,7 @@ import {
   formatIndianMobile,
   validateIndianPinCode,
   extractIndianPinCodeDigits,
+  validateInstructorAvailability,
 } from "../../../../utils/validators";
 
 /* ─── Shared style tokens ─── */
@@ -493,6 +494,7 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
   const [submitting, setSubmitting] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [otpOpen, setOtpOpen] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
   const [otpEmail, setOtpEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [pendingFormData, setPendingFormData] = useState(null);
@@ -581,11 +583,31 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
   const [availStart, setAvailStart] = useState(item?.availableStart || "");
   const [availEnd, setAvailEnd] = useState(item?.availableEnd || "");
   const [tz, setTz] = useState(item?.timezone || "Asia/Kolkata");
+  const [availDaysCount, setAvailDaysCount] = useState(() =>
+    Array.isArray(item?.availableDays) ? item.availableDays.length : 0
+  );
+  const [availSubmitted, setAvailSubmitted] = useState(false);
 
   const [prefSlots, setPrefSlots] = useState(
     Array.isArray(item?.preferableSlots)
       ? item.preferableSlots.map((s) => ({ start: s.start || "", end: s.end || "" }))
       : []
+  );
+
+  useEffect(() => {
+    setAvailSubmitted(false);
+    setAvailDaysCount(Array.isArray(item?.availableDays) ? item.availableDays.length : 0);
+  }, [item, open]);
+
+  const availValidation = useMemo(
+    () =>
+      validateInstructorAvailability({
+        availableDaysCount: availDaysCount,
+        availStart,
+        availEnd,
+        prefSlots,
+      }),
+    [availDaysCount, availStart, availEnd, prefSlots]
   );
 
   const addPrefSlot = () => setPrefSlots((p) => [...p, { start: "", end: "" }]);
@@ -601,7 +623,6 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
   const stateList = IN_STATES;
   const stateLabel = "State / Union Territory";
   const postalLabel = "PIN Code";
-  const phonePlaceholder = "+91 98765 43210";
   const cityPlaceholder = "e.g., Mumbai";
   const address1Placeholder = "Flat, house no., street address";
 
@@ -678,16 +699,6 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
       }
       const availableDays = fd.getAll("availableDays");
 
-      if (availableDays.length === 0) {
-        const firstBox = form.querySelector('input[name="availableDays"]');
-        if (firstBox) {
-          firstBox.setCustomValidity("Select at least one weekday.");
-          firstBox.reportValidity();
-        }
-        setSubmitting(false);
-        return;
-      }
-
       const start = fd.get("availableStart");
       const end = fd.get("availableEnd");
 
@@ -742,58 +753,24 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
         }
       }
 
-      if (start && end && end <= start) {
-        endRef.current?.setCustomValidity("End Time must be AFTER Start Time.");
-        endRef.current?.reportValidity();
-        setSubmitting(false);
-        return;
-      }
-
       const cleanedSlots = (prefSlots || [])
         .filter((s) => s.start && s.end)
         .map((s) => ({ start: s.start, end: s.end }));
 
-      for (let i = 0; i < cleanedSlots.length; i++) {
-        const s = cleanedSlots[i];
-
-        if (!(s.start < s.end)) {
-          prefEndRefs.current[i]?.setCustomValidity("End must be after Start for this slot.");
-          prefEndRefs.current[i]?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-
-        if (start && s.start < start) {
-          prefStartRefs.current[i]?.setCustomValidity(
-            `Slot ${i + 1}: Start must be ≥ overall Start (${start}).`
-          );
-          prefStartRefs.current[i]?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-
-        if (end && s.end > end) {
-          prefEndRefs.current[i]?.setCustomValidity(
-            `Slot ${i + 1}: End must be ≤ overall End (${end}).`
-          );
-          prefEndRefs.current[i]?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
-      }
-
-      const sorted = cleanedSlots
-        .map((s, idx) => ({ ...s, __idx: idx }))
-        .sort((a, b) => a.start.localeCompare(b.start));
-
-      for (let i = 1; i < sorted.length; i++) {
-        if (sorted[i].start < sorted[i - 1].end) {
-          const laterEl = prefStartRefs.current[sorted[i].__idx];
-          laterEl?.setCustomValidity("Preferable Time Slots cannot overlap.");
-          laterEl?.reportValidity();
-          setSubmitting(false);
-          return;
-        }
+      const availCheck = validateInstructorAvailability({
+        availableDaysCount: availableDays.length,
+        availStart: start || availStart || "",
+        availEnd: end || availEnd || "",
+        prefSlots,
+      });
+      if (!availCheck.valid) {
+        setAvailDaysCount(availableDays.length);
+        setAvailSubmitted(true);
+        setCurrentStep(3);
+        document.getElementById("wizard-scroll-container")?.scrollTo(0, 0);
+        showAlert(availCheck.summaryError, "error", "Invalid Availability");
+        setSubmitting(false);
+        return;
       }
 
       const ndaSigned = fd.get("ndaSigned") === "on";
@@ -884,8 +861,9 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
 
   /* ─── Submit Step 2: verify OTP then PUT ─── */
   const doVerifyAndSave = async () => {
-    if (!pendingId || !pendingFormData) return;
+    if (!pendingId || !pendingFormData || !otpCode.trim() || otpLoading) return;
 
+    setOtpLoading(true);
     try {
       await axios.post(
         "/api/instructors/otp/verify",
@@ -907,6 +885,8 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
     } catch (err) {
       console.error("Verify/Save failed:", err);
       showAlert(err?.response?.data?.message || "Invalid OTP or update failed.", "error");
+    } finally {
+      setOtpLoading(false);
     }
   };
 
@@ -1409,6 +1389,7 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                               'input[name="availableDays"]'
                             );
                             const anyChecked = Array.from(boxes).some((b) => b.checked);
+                            setAvailDaysCount(Array.from(boxes).filter((b) => b.checked).length);
 
                             boxes.forEach((b) => b.setCustomValidity(""));
                             if (!anyChecked) {
@@ -1425,6 +1406,11 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                     );
                   })}
                 </div>
+                {availSubmitted && availValidation.weekdaysError && (
+                  <p className="text-xs font-medium text-rose-600 mt-1.5">
+                    {availValidation.weekdaysError}
+                  </p>
+                )}
               </div>
 
               <Field label="Start Time (24h)" required>
@@ -1433,6 +1419,7 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                   ref={startRef}
                   required
                   value={availStart}
+                  error={availSubmitted ? availValidation.startError : ""}
                   onChange={(e) => {
                     setAvailStart(e.target.value);
                     startRef.current?.setCustomValidity("");
@@ -1445,6 +1432,11 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                   }}
                   placeholder="--:--"
                 />
+                {availSubmitted && availValidation.startError && (
+                  <p className="text-xs font-medium text-rose-600 mt-1">
+                    {availValidation.startError}
+                  </p>
+                )}
               </Field>
 
               <Field label="End Time (24h)" required>
@@ -1453,6 +1445,11 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                   ref={endRef}
                   required
                   value={availEnd}
+                  error={
+                    (availSubmitted || (availStart && availEnd))
+                      ? availValidation.endError
+                      : ""
+                  }
                   onChange={(e) => {
                     setAvailEnd(e.target.value);
                     endRef.current?.setCustomValidity("");
@@ -1465,6 +1462,11 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                   }}
                   placeholder="--:--"
                 />
+                {(availSubmitted || (availStart && availEnd)) && availValidation.endError && (
+                  <p className="text-xs font-medium text-rose-600 mt-1">
+                    {availValidation.endError}
+                  </p>
+                )}
               </Field>
 
               <Field label="Timezone">
@@ -1509,15 +1511,33 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                       No preferable slots added. Set times above, then click "Add Slot."
                     </div>
                   ) : (
-                    prefSlots.map((s, idx) => (
+                    prefSlots.map((s, idx) => {
+                      const slotErr = availValidation.slotErrors[idx] || {};
+                      const bothFilled = Boolean(s.start && s.end);
+                      const showStartErr = Boolean(
+                        slotErr.start && (bothFilled || availSubmitted)
+                      );
+                      const showEndErr = Boolean(
+                        slotErr.end && (bothFilled || availSubmitted)
+                      );
+                      const slotErrMsg =
+                        (showStartErr ? slotErr.start : "") ||
+                        (showEndErr ? slotErr.end : "");
+
+                      return (
                       <div
                         key={idx}
-                        className="grid grid-cols-1 md:grid-cols-7 gap-3 items-end bg-gradient-to-r from-white to-cyan-50/50 rounded-2xl p-3 border border-cyan-100 shadow-sm"
+                        className={`grid grid-cols-1 md:grid-cols-7 gap-3 items-end rounded-2xl p-3 border shadow-sm transition-colors ${
+                          slotErrMsg
+                            ? "bg-rose-50/50 border-rose-300"
+                            : "bg-gradient-to-r from-white to-cyan-50/50 border-cyan-100"
+                        }`}
                       >
                         <div className="md:col-span-3">
                           <label className={labelCls}>Slot {idx + 1}: Start</label>
                           <CustomTimeSelect
                             value={s.start}
+                            error={showStartErr ? slotErr.start : ""}
                             onChange={(e) => {
                               prefStartRefs.current[idx]?.setCustomValidity("");
                               prefEndRefs.current[idx]?.setCustomValidity("");
@@ -1532,6 +1552,7 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                           <label className={labelCls}>Slot {idx + 1}: End</label>
                           <CustomTimeSelect
                             value={s.end}
+                            error={showEndErr ? slotErr.end : ""}
                             onChange={(e) => {
                               prefEndRefs.current[idx]?.setCustomValidity("");
                               prefStartRefs.current[idx]?.setCustomValidity("");
@@ -1551,8 +1572,15 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                             Remove
                           </button>
                         </div>
+
+                        {slotErrMsg && (
+                          <p className="md:col-span-7 text-xs font-medium text-rose-600">
+                            {slotErrMsg}
+                          </p>
+                        )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -1794,6 +1822,28 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
                                 const visibleStep = container.querySelector('.block.animate-fade-in');
                                 if (!visibleStep) return;
 
+                                if (currentStep === 3) {
+                                  const checkedDays = visibleStep.querySelectorAll(
+                                    'input[name="availableDays"]:checked'
+                                  ).length;
+                                  setAvailDaysCount(checkedDays);
+                                  setAvailSubmitted(true);
+                                  const availCheck = validateInstructorAvailability({
+                                    availableDaysCount: checkedDays,
+                                    availStart,
+                                    availEnd,
+                                    prefSlots,
+                                  });
+                                  if (!availCheck.valid) {
+                                    showAlert(
+                                      availCheck.summaryError,
+                                      "error",
+                                      "Invalid Availability"
+                                    );
+                                    return;
+                                  }
+                                }
+
                                 const inputs = visibleStep.querySelectorAll('input, select, textarea');
                                 let isValid = true;
                                 for (const input of inputs) {
@@ -1832,54 +1882,64 @@ export default function InstructorManagementedit({ open, item, onClose, onSaved 
 
       {/* ═══ OTP MODAL ═══ */}
       {otpOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 backdrop-blur-[3px]">
-          <div className="bg-white rounded-[28px] shadow-[0_25px_60px_-15px_rgba(15,23,42,0.35)] w-full max-w-sm p-7 border border-slate-200/70">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 backdrop-blur-[3px] p-4">
+          <div className="bg-white rounded-[28px] shadow-[0_25px_60px_-15px_rgba(15,23,42,0.35)] w-full max-w-sm p-6 sm:p-7 border border-slate-200/70">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-100 via-violet-100 to-fuchsia-100 flex items-center justify-center mb-5 shadow-sm">
               <FontAwesomeIcon icon={faEnvelope} className="text-violet-600 text-xl" />
             </div>
 
             <h3 className="text-lg font-bold text-slate-900 mb-1">Verify Email</h3>
 
-            <p className="text-sm text-slate-500 mb-5">
+            <p className="text-sm text-slate-500 mb-5 break-words">
               We sent a 6-digit code to{" "}
-              <span className="font-semibold text-slate-700">{otpEmail}</span>
+              <span className="font-semibold text-slate-700 break-all">{otpEmail}</span>
             </p>
 
             <input
               type="text"
               inputMode="numeric"
               maxLength={6}
+              disabled={otpLoading}
               placeholder="Enter 6-digit OTP"
               value={otpCode}
               onChange={(e) => {
                 const v = e.target.value.replace(/\D/g, "").slice(0, 6);
                 setOtpCode(v);
               }}
-              className={`${inputCls} text-center text-lg tracking-[0.35em] font-bold mb-5`}
+              className={`${inputCls} text-center text-lg tracking-[0.35em] font-bold mb-5 disabled:opacity-60`}
             />
 
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={otpLoading}
                 onClick={() => setOtpOpen(false)}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium bg-white hover:bg-slate-50 transition-colors"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium bg-white hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
 
               <button
                 type="button"
+                disabled={otpLoading || !otpCode.trim()}
                 onClick={doVerifyAndSave}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-semibold hover:from-indigo-700 hover:to-violet-700 shadow-lg shadow-violet-200/70 transition-all"
+                className={`px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-sm font-semibold hover:from-indigo-700 hover:to-violet-700 shadow-lg shadow-violet-200/70 transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-70 disabled:cursor-not-allowed`}
               >
-                Verify &amp; Save
+                {otpLoading && (
+                  <svg className="animate-spin h-4 w-4 text-white shrink-0" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                )}
+                <span>{otpLoading ? "Verifying & Saving..." : "Verify & Save"}</span>
               </button>
             </div>
 
             <div className="mt-4 text-center">
               <button
                 type="button"
-                className="text-xs text-violet-700 font-medium hover:underline"
+                disabled={otpLoading}
+                className="text-xs text-violet-700 font-medium hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
                 onClick={async () => {
                   try {
                     await axios.post("/api/instructors/otp/start", { email: otpEmail }, authCfg());

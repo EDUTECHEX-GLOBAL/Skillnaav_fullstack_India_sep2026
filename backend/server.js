@@ -61,6 +61,7 @@ const partnerRoutes = require("./routes/webapp-routes/partnerRoutes");
 const adminRoutes = require("./routes/webapp-routes/adminRoutes");
 const adminCertificateRoutes = require("./routes/webapp-routes/adminCertificateRoutes");
 const chatRoutes = require("./routes/webapp-routes/ChatRoutes");
+const internshipQueryRoutes = require("./routes/webapp-routes/internshipQueryRoutes");
 const applicationRoutes = require("./routes/webapp-routes/applicationRoutes");
 const savedJobRoutes = require("./routes/webapp-routes/SavedJobRoutes");
 const personalityRoutes = require("./routes/webapp-routes/PersonalityRoutes");
@@ -128,6 +129,7 @@ app.use("/api/admin/subscriptions", adminSubscriptionRoutes);
 app.use("/api/admin/certificates", adminCertificateRoutes);
 app.use("/api/admin/settings", superAdminSettingsRoutes);
 app.use("/api/chats", chatRoutes);
+app.use("/api/internship-queries", internshipQueryRoutes);
 app.use("/api/applications", applicationRoutes);
 app.use("/api/savedJobs", savedJobRoutes);
 app.use("/api/personality", personalityRoutes);
@@ -242,6 +244,11 @@ io.on("connection", (socket) => {
     socket.join("admin_room");
   });
 
+  socket.on("joinSchoolAdminRoom", (payload) => {
+    const id = typeof payload === "string" ? payload : payload?.schoolAdminId || payload?.id || null;
+    if (id) socket.join(`schoolAdmin_${id}`);
+  });
+
   socket.on("join_school_admin_room", (payload) => {
     const schoolRaw =
       typeof payload === "string" ? payload : payload?.school || payload?.schoolName || "";
@@ -327,6 +334,7 @@ connectDB()
     require("./services/attendanceCron");
 
     server.listen(PORT, "0.0.0.0", () => {
+      // Reload trigger
       console.log(`Server + Socket.IO running on port ${PORT}`);
     });
   })

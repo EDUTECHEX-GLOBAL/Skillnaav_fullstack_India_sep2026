@@ -11,6 +11,8 @@ import EdutechexTabBrandingLayout from "./components/EdutechexTabBrandingLayout"
 import ScrollToTop from "./components/ScrollToTop";
 import axios from "./api/axiosInstance";
 import { isB2BHost } from "./utils/domain";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 
 // Dedicated visitor tracker for all public route views
 const VisitorTracker = () => {
@@ -93,6 +95,7 @@ function App() {
         <VisitorTracker />
         <ScrollToTop />
         <GlobalEdutechexFavicon />
+        <ToastContainer position="top-right" autoClose={3000} />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             {isB2B ? (

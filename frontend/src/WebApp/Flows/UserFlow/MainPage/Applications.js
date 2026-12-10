@@ -5,6 +5,9 @@ import {
   faMapMarkerAlt,
   faClock,
   faIndianRupeeSign,
+  faDollarSign,
+  faEuroSign,
+  faPoundSign,
   faBriefcase,
   faFileAlt,
 } from "@fortawesome/free-solid-svg-icons";
@@ -204,15 +207,31 @@ const Applications = () => {
     });
   };
 
+  const getCurrencyIcon = (job) => {
+    const cur = String(job?.compensationDetails?.currency || "INR").toUpperCase();
+    if (cur === "USD" || cur === "CAD") return faDollarSign;
+    if (cur === "EUR") return faEuroSign;
+    if (cur === "GBP") return faPoundSign;
+    return faIndianRupeeSign;
+  };
+
   const getCompensationText = (job) => {
+    const rawAmount = job?.compensationDetails?.amount ?? "";
+    const amount = String(rawAmount).replace(/^[₹$€£\s]+/, "");
+    const cur = String(job?.compensationDetails?.currency || "INR").toUpperCase();
+    const isInr = cur === "INR" || cur === "₹" || !cur;
+    const currSuffix = !isInr ? ` ${cur}` : "";
+
     if (job?.internshipType === "STIPEND") {
-      const cur = (job?.compensationDetails?.currency || "INR").toUpperCase();
-      const sym = (cur === "USD" || cur === "CAD") ? "$" : (cur === "EUR" ? "€" : (cur === "GBP" ? "£" : "₹"));
-      return `${sym}${job?.compensationDetails?.amount || "—"} ${cur} / ${job?.compensationDetails?.frequency?.toLowerCase() || "mo"}`;
+      const freq = job?.compensationDetails?.frequency
+        ? ` / ${job.compensationDetails.frequency.toLowerCase().replace(/_/g, " ")}`
+        : " / mo";
+      return amount ? `${amount}${currSuffix}${freq}` : "Stipend Provided";
     }
     if (job?.internshipType === "FREE") return "Unpaid / Free";
-    if (job?.internshipType === "PAID")
-      return `Student Pays: ₹${job?.compensationDetails?.amount}`;
+    if (job?.internshipType === "PAID") {
+      return amount ? `Student Pays: ${amount}${currSuffix}` : "Paid Internship";
+    }
     return "N/A";
   };
 
@@ -337,7 +356,7 @@ const Applications = () => {
                       </span>
                     </div>
                     <div className="app-info-row">
-                      <FontAwesomeIcon icon={faIndianRupeeSign} />
+                      <FontAwesomeIcon icon={getCurrencyIcon(job)} />
                       <span className="app-info-text" title={getCompensationText(job)}>
                         {getCompensationText(job)}
                       </span>

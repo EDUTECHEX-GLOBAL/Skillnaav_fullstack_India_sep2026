@@ -308,38 +308,43 @@ export const SecuritySettings = () => {
           {isPasswordExpanded && (
             <div className="mt-5 pt-5 border-t border-blue-100">
               {/* Stepper */}
-            <div className="mb-10 flex items-center max-w-2xl">
+            <div className="mb-6 flex items-start max-w-2xl">
               {[
                 { num: 1, label: 'New password', isActive: true, isDone: newPassword.length >= 8 || otpSent || passwordStatus?.type === 'success' },
                 { num: 2, label: 'Request OTP', isActive: newPassword.length >= 8 || otpSent, isDone: otpSent || passwordStatus?.type === 'success' },
                 { num: 3, label: 'Enter OTP', isActive: otpSent || passwordStatus?.type === 'success', isDone: passwordStatus?.type === 'success' },
                 { num: 4, label: 'Confirmed', isActive: passwordStatus?.type === 'success', isDone: passwordStatus?.type === 'success' },
               ].map((step, idx, arr) => (
-                <React.Fragment key={step.num}>
-                  {/* Step Item */}
-                  <div className="relative flex flex-col items-center flex-1">
-                    <div className={`flex h-10 w-10 items-center justify-center rounded-full border-2 ${
-                      step.isDone 
-                        ? 'border-emerald-600 bg-white text-emerald-600' 
-                        : step.isActive && !step.isDone
-                          ? 'border-[#2c5282] bg-[#2c5282] text-white' 
-                          : 'border-gray-200 bg-white text-gray-400'
-                    }`}>
-                      {step.isDone ? <CheckCircle2 size={20} /> : <span className="text-sm font-semibold">{step.num}</span>}
-                    </div>
-                    <span className={`absolute -bottom-6 w-32 text-center text-sm font-medium ${
-                      step.isActive || step.isDone ? 'text-gray-700' : 'text-gray-400'
-                    }`}>
-                      {step.label}
-                    </span>
-                  </div>
+                <div key={step.num} className="relative flex flex-1 min-w-0 flex-col items-center px-1">
                   {/* Connecting Line */}
                   {idx < arr.length - 1 && (
-                    <div className="h-0.5 flex-1 bg-gray-200 mx-2">
-                      <div className={`h-full transition-all ${arr[idx + 1].isActive ? 'bg-emerald-600' : 'bg-transparent'}`} style={{ width: arr[idx + 1].isActive ? '100%' : '0%' }}></div>
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-[18px] sm:top-5 left-1/2 w-full h-0.5 bg-gray-200 z-0"
+                    >
+                      <div
+                        className={`h-full transition-all ${arr[idx + 1].isActive ? 'bg-emerald-600' : 'bg-transparent'}`}
+                        style={{ width: arr[idx + 1].isActive ? '100%' : '0%' }}
+                      />
                     </div>
                   )}
-                </React.Fragment>
+                  {/* Step Circle */}
+                  <div className={`relative z-10 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border-2 ${
+                    step.isDone
+                      ? 'border-emerald-600 bg-white text-emerald-600'
+                      : step.isActive && !step.isDone
+                        ? 'border-[#2c5282] bg-[#2c5282] text-white'
+                        : 'border-gray-200 bg-white text-gray-400'
+                  }`}>
+                    {step.isDone ? <CheckCircle2 size={18} /> : <span className="text-xs sm:text-sm font-semibold">{step.num}</span>}
+                  </div>
+                  {/* Step Label */}
+                  <span className={`mt-2 w-full text-center text-[11px] sm:text-sm font-medium leading-tight break-words ${
+                    step.isActive || step.isDone ? 'text-gray-700' : 'text-gray-400'
+                  }`}>
+                    {step.label}
+                  </span>
+                </div>
               ))}
             </div>
 

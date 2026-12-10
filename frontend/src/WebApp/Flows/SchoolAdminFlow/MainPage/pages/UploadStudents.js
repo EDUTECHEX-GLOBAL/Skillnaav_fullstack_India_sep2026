@@ -12,9 +12,10 @@ import {
 function UploadOverlay({ modal, onClose }) {
   if (!modal.show) return null;
 
-  const { generated, total, phase, currentName } = modal;
+  const { generated, total, phase, currentName, serverMessage } = modal;
   const pct = total > 0 ? Math.round((generated / total) * 100) : 0;
   const isDone = phase === "done";
+  const noCreated = isDone && generated === 0;
 
   const STEP_ORDER = [
     "parsing",
@@ -29,8 +30,18 @@ function UploadOverlay({ modal, onClose }) {
   const steps = [
     { key: "parsing", label: "CSV file parsed" },
     { key: "validating", label: "Student records validated" },
-    { key: "generating", label: "Generating credentials" },
-    { key: "emailing", label: (generated === 0 && isDone) ? "No emails sent (no new students)" : "Emails sent to students" },
+    {
+      key: "generating",
+      label: noCreated
+        ? "No new credentials created (duplicates / skipped)"
+        : "Generating credentials",
+    },
+    {
+      key: "emailing",
+      label: noCreated
+        ? "No emails sent (no new students)"
+        : "Emails sent to students",
+    },
   ];
 
   return (
@@ -43,10 +54,12 @@ function UploadOverlay({ modal, onClose }) {
           <div className="mb-6 flex items-center gap-4">
             <div
               className={`flex h-14 w-14 items-center justify-center rounded-full ${
-                isDone ? "bg-emerald-100" : "bg-blue-100"
+                noCreated ? "bg-amber-100" : isDone ? "bg-emerald-100" : "bg-blue-100"
               }`}
             >
-              {isDone ? (
+              {noCreated ? (
+                <span className="text-xl font-bold text-amber-600">!</span>
+              ) : isDone ? (
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
                   <path
                     d="M5 12l5 5L20 7"
@@ -64,12 +77,19 @@ function UploadOverlay({ modal, onClose }) {
             <div>
               <h2 className="text-xl font-bold text-slate-900">
                 {isDone
-                  ? (generated > 0 ? "All Credentials Generated" : "Upload Complete")
+                  ? noCreated
+                    ? "No New Credentials Created"
+                    : generated < total
+                    ? `${generated} of ${total} Credentials Generated`
+                    : "All Credentials Generated"
                   : "Generating Credentials..."}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 {isDone
-                  ? (generated > 0 ? `${generated} students processed successfully.` : "No new students were created.")
+                  ? serverMessage ||
+                    (generated > 0
+                      ? `${generated} student${generated !== 1 ? "s" : ""} processed successfully.`
+                      : "No new students were created and no emails were sent.")
                   : "Please do not close or refresh the page."}
               </p>
             </div>
@@ -338,24 +358,33 @@ const UploadStudents = () => {
             simulatePerStudentProgress(students),
           ]);
 
-          // Phase 4
-          setUploadModal((prev) => ({
-            ...prev,
-            phase: "emailing",
-            generated: res.data.generated ?? total,
-            currentName: "",
-          }));
+          const createdCount = Number(res.data.generated ?? 0);
+          if (createdCount > 0) {
+            // Phase 4
+            setUploadModal((prev) => ({
+              ...prev,
+              phase: "emailing",
+              generated: createdCount,
+              total: res.data.total ?? total,
+              currentName: "",
+              serverMessage: res.data.message || "",
+            }));
 
-          await delay(900);
+            await delay(900);
+          }
 
           // Phase 5
           setUploadModal((prev) => ({
             ...prev,
             phase: "done",
-            generated: res.data.generated ?? total,
+            generated: createdCount,
+            total: res.data.total ?? total,
+            currentName: "",
+            serverMessage: res.data.message || "",
           }));
 
           setUploadStatus(`${res.data.statusIcon || "✅"} ${res.data.message}`);
+          window.dispatchEvent(new CustomEvent("schoolAdminCreditsUpdated"));
           setIsUploading(false);
         } catch (err) {
           console.error(err.response?.data || err.message);
@@ -368,7 +397,9 @@ const UploadStudents = () => {
             currentName: "",
           });
 
-          setUploadStatus("❌ Upload failed.");
+          setUploadStatus(
+            `❌ ${err.response?.data?.message || "Upload failed."}`,
+          );
           setIsUploading(false);
         }
       },

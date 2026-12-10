@@ -758,14 +758,16 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
           <div className="p-4 sm:p-6 pt-3 sm:pt-4 border-t bg-gray-50/80">
             <div className="flex gap-2.5 sm:gap-3">
               {isReverify ? (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => onClose?.()}
-                  className="w-full py-2.5 sm:py-3 rounded-lg border border-gray-300 text-sm sm:text-base font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-60 disabled:cursor-not-allowed transition"
-                >
-                  Close
-                </button>
+                onClose ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onClose()}
+                    className="w-full py-2.5 sm:py-3 rounded-lg border border-gray-300 text-sm sm:text-base font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-60 disabled:cursor-not-allowed transition"
+                  >
+                    Close
+                  </button>
+                ) : null
               ) : (
                 <button
                   type="button"

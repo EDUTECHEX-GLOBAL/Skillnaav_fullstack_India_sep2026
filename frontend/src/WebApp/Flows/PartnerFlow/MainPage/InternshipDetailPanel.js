@@ -20,9 +20,12 @@ const InternshipDetailPanel = ({ open, item, loading, onClose }) => {
   const applicationOpen = typeof item?.applicationOpen === "boolean"
     ? (item.applicationOpen ? "Open" : "Closed") : "Not specified";
 
-  const stipend = item?.compensationDetails?.type === "FREE" || !item?.compensationDetails?.amount
-    ? "Unpaid"
-    : `${item?.compensationDetails?.currency || ""} ${item?.compensationDetails?.amount} / ${item?.compensationDetails?.frequency || "month"}`.trim();
+  const stipend =
+    item?.compensationDetails?.type === "FREE" || (!item?.compensationDetails?.amount && item?.internshipType === "FREE")
+      ? "Unpaid / Free"
+      : item?.compensationDetails?.amount
+        ? `${item?.compensationDetails?.currency || "INR"} ${item?.compensationDetails?.amount} / ${item?.compensationDetails?.frequency ? item.compensationDetails.frequency.toLowerCase() : "month"}`.trim()
+        : item?.internshipType === "FREE" ? "Unpaid / Free" : "Not specified";
 
   const qualifications  = Array.isArray(item?.qualifications)  ? item.qualifications  : [];
   const benefits        = Array.isArray(item?.compensationDetails?.benefits)       ? item.compensationDetails.benefits       : [];
@@ -40,7 +43,14 @@ const InternshipDetailPanel = ({ open, item, loading, onClose }) => {
   const updatedAt  = fmt(item?.updatedAt);
 
   const modeLabel = mode === "ONLINE" ? "Online" : mode === "OFFLINE" ? "Offline" : mode === "HYBRID" ? "Hybrid" : mode;
-  const typeLabel = type === "PAID" ? "Paid" : type === "FREE" ? "Free" : type;
+  const typeLabel =
+    type === "PAID"
+      ? "Paid"
+      : type === "STIPEND"
+        ? "Stipend"
+        : type === "FREE"
+          ? "Free"
+          : type;
 
   return (
     <>
@@ -115,7 +125,19 @@ const InternshipDetailPanel = ({ open, item, loading, onClose }) => {
                   <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#64748B" }}>{company}</p>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 10 }}>
                     {modeLabel && <span style={pill("#EEF2FF","#3730A3")}>{modeLabel}</span>}
-                    {typeLabel && <span style={type === "PAID" ? pill("#DCFCE7","#166534") : pill("#FEF3C7","#92400E")}>{typeLabel}</span>}
+                    {typeLabel && (
+                      <span
+                        style={
+                          type === "PAID"
+                            ? pill("#DCFCE7", "#166534")
+                            : type === "STIPEND"
+                              ? pill("#EFF6FF", "#1D4ED8")
+                              : pill("#FEF3C7", "#92400E")
+                        }
+                      >
+                        {typeLabel}
+                      </span>
+                    )}
                     <span style={applicationOpen === "Open" ? pill("#DCFCE7","#166534") : pill("#FEE2E2","#B91C1C")}>{applicationOpen}</span>
                   </div>
                 </div>

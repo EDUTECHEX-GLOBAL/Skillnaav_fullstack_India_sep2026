@@ -302,6 +302,7 @@ JSON Schema:
       "Fourth option"
     ],
     "correctAnswerText": "The exact text of the correct option here",
+    "explanation": "Clear, detailed 1-2 sentence explanation why this correct answer is the right solution and key technical concepts.",
     "domain": "frontend|backend|database|devops|general",
     "bloomLevel": "remember|understand|apply|analyze|evaluate|create"
   }
@@ -721,7 +722,10 @@ async function generateMcqSetAI({
       question: q.question.trim(),
       options: q.options.map((o) => String(o).trim()),
       correctIndexHash: sha256WithSalt(correctIndex),
-      explanation: `AI generated (Difficulty: ${difficulty})`,
+      explanation:
+        q.explanation && String(q.explanation).trim()
+          ? String(q.explanation).trim()
+          : `The correct answer is "${q.options[correctIndex]}" because it accurately fulfills the requirements and principles of this question.`,
       metadata: {
         domain: q.domain || "general",
         bloomLevel: q.bloomLevel || "apply",

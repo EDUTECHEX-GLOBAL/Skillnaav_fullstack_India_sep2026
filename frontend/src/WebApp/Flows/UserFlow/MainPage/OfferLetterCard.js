@@ -76,6 +76,7 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
   const [loading, setLoading] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState(null);
+  const [paymentStep, setPaymentStep] = useState(null); // null | 'creating' | 'verifying'
   const scrollContainerRef = useRef(null);
   const rowRefs = useRef({});
   const qualificationRowRef = useRef(null);
@@ -501,19 +502,14 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
     fetchScheduleForSlots();
   }, [showTimeModal, job, offer?.internshipId, schedule?._id, fetchInternshipSchedule]);
 
-  // ─── 3) Check for existing payment status on load ────────
-  useEffect(() => {
-    const userId = userInfo?._id;
-    const paypalPaymentId = paymentStatus?.paypalPaymentId;
+  // ─── 3) Check for existing payment status on load & reusable refresh ────────
+  const refreshPaymentStatus = useCallback(async () => {
+    const userId = userInfo?._id || userInfo?.studentId;
+    if (!job || job.internshipType !== "PAID" || !userId || !offer?._id) {
+      return null;
+    }
 
-    const checkPaymentStatus = async () => {
-      if (
-        !job ||
-        job.internshipType !== "PAID" ||
-        !userId ||
-        paypalPaymentId
-      ) return;
-
+    try {
       const response = await axios.get(
         `/api/internship/payments/status/${offer._id}`,
         {
@@ -522,20 +518,30 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
         }
       );
 
-      if (response.data.paid) {
-        setPaymentStatus(prev => ({
-          ...prev,
+      if (response.data?.paid) {
+        const nextStatus = {
           paid: true,
           mongoPaymentId: response.data.paymentId,
-          paypalPaymentId: response.data.paypalPaymentId,
+          paypalPaymentId: response.data.paypalPaymentId || null,
           amount: response.data.amount,
-          currency: response.data.currency
+          currency: response.data.currency,
+        };
+        setPaymentStatus((prev) => ({
+          ...prev,
+          ...nextStatus,
         }));
+        return nextStatus;
       }
-    };
+    } catch (err) {
+      console.error("Failed to fetch payment status:", err);
+    }
+    return null;
+  }, [job, offer?._id, userInfo?._id, userInfo?.studentId]);
 
-    checkPaymentStatus();
-  }, [job, offer._id, userInfo?._id, paymentStatus?.paypalPaymentId]);
+  useEffect(() => {
+    if (paymentStatus?.paid) return;
+    refreshPaymentStatus();
+  }, [refreshPaymentStatus, paymentStatus?.paid]);
 
 
   // 4. STIPEND SUBMISSION HANDLER
@@ -652,7 +658,7 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
   // 3. UPDATE handleRespond logic
   // OfferLetterCard.jsx (Inside handleRespond function)
 
-  const handleRespond = (type) => {
+  const handleRespond = async (type) => {
     // Reject stays same (confirmation modal)
     if (type !== "Accepted") {
       setResponseType(type);
@@ -660,7 +666,7 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
       return;
     }
 
-    // ✅ PAID internship → show payment modal if not paid
+    // ✅ PAID internship → verify latest status from backend before showing payment modal
     if (job?.internshipType === "PAID") {
       const amount = Number(job?.compensationDetails?.amount);
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -668,11 +674,12 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
         return;
       }
 
-      // Razorpay check could go here
-
       if (!paymentStatus?.paid) {
-        setShowPaymentModal(true);
-        return;
+        const latest = await refreshPaymentStatus();
+        if (!latest?.paid) {
+          setShowPaymentModal(true);
+          return;
+        }
       }
     }
 
@@ -1262,17 +1269,25 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
     : 0;
   const visibleQualifications = qualifications.slice(0, safeVisibleQualificationCount);
   const hiddenQualifications = qualifications.slice(safeVisibleQualificationCount);
+  const formatFrequency = (freq) => {
+    if (!freq) return "";
+    const clean = String(freq).toLowerCase().replace(/_/g, "-");
+    return clean === "one-time" ? " (one-time)" : ` / ${clean}`;
+  };
+  const stipendCurrency =
+    job.compensationDetails?.currency &&
+    job.compensationDetails?.currency !== "INR" &&
+    job.compensationDetails?.currency !== "₹"
+      ? ` ${job.compensationDetails.currency}`
+      : "";
   const compensationText = job.compensationDetails?.pdfExtractedCompensation
     ? job.compensationDetails.pdfExtractedCompensation
     : job.internshipType === "STIPEND"
-      ? `${job.compensationDetails?.amount || "—"} ${job.compensationDetails?.currency || ""}${job.compensationDetails?.frequency
-          ? ` per ${job.compensationDetails.frequency.toLowerCase()}`
-          : ""
-        }`.trim()
+      ? `${job.compensationDetails?.amount || "—"}${stipendCurrency}${formatFrequency(job.compensationDetails?.frequency)}`.trim()
       : job.internshipType === "FREE"
         ? "Unpaid / Free"
         : job.internshipType === "PAID"
-          ? `Student Pays: ₹${job.compensationDetails?.amount || "—"}${job.compensationDetails?.currency && job.compensationDetails?.currency !== "INR" && job.compensationDetails?.currency !== "₹" ? ` ${job.compensationDetails.currency}` : ""}`.trim()
+          ? `Student Pays: ₹${job.compensationDetails?.amount || "—"}${stipendCurrency}`.trim()
           : "N/A";
   const benefits = Array.isArray(job.compensationDetails?.benefits)
     ? job.compensationDetails.benefits.filter(Boolean)
@@ -1307,11 +1322,16 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
 
       {/* ✅ PAYMENT MODAL */}
       {showPaymentModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white p-6 rounded-2xl shadow-2xl max-w-md w-full relative">
             <button
-              onClick={() => setShowPaymentModal(false)}
-              className="absolute top-3 right-3 text-gray-500 hover:text-gray-700 text-xl"
+              type="button"
+              disabled={paymentStep === "verifying"}
+              onClick={() => {
+                setPaymentStep(null);
+                setShowPaymentModal(false);
+              }}
+              className="absolute top-3 right-3 text-gray-500 hover:text-gray-700 text-xl disabled:opacity-40"
             >
               &times;
             </button>
@@ -1333,38 +1353,60 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
 
             {/* ✅ Razorpay Checkout Button */}
             <button
+              type="button"
+              disabled={!!paymentStep}
               onClick={async () => {
                 if (!sdkReady) {
                   toast.error("Razorpay is still loading. Please wait.");
                   return;
                 }
-                
+                if (paymentStep) return;
+
                 try {
+                  setPaymentStep("creating");
                   const token = localStorage.getItem("userToken");
-                  
+
                   // 1. Create order
                   const { data: orderData } = await axios.post(
                     "/api/internship/payments/create-razorpay-order",
                     {
                       internshipId: offer.internshipId,
-                      offerId: offer._id
+                      offerId: offer._id,
                     },
                     { headers: { Authorization: `Bearer ${token}` } }
                   );
-                  
+
                   if (!orderData.success) {
                     throw new Error(orderData.message || "Failed to create order");
                   }
-                  
+
+                  if (orderData.alreadyPaid) {
+                    setPaymentStatus({
+                      paid: true,
+                      mongoPaymentId: orderData.paymentId,
+                      paypalPaymentId: null,
+                      amount: orderData.amount || paymentAmount,
+                      currency: orderData.currency || currency,
+                    });
+                    setPaymentStep(null);
+                    setShowPaymentModal(false);
+                    setResponseType("Accepted");
+                    setShowModal(true);
+                    return;
+                  }
+
+                  setPaymentStep(null);
+
                   // 2. Open Razorpay Checkout
                   const options = {
                     key: process.env.REACT_APP_RAZORPAY_KEY_ID,
                     amount: orderData.amount,
                     currency: orderData.currency,
                     name: "EDUTECHEX",
-                    description: `Payment for ${job?.jobTitle || 'Internship'}`,
+                    description: `Payment for ${job?.jobTitle || "Internship"}`,
                     order_id: orderData.orderId,
                     handler: async function (response) {
+                      setPaymentStep("verifying");
                       try {
                         // 3. Verify Payment
                         const { data: verifyData } = await axios.post(
@@ -1375,22 +1417,34 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
                             razorpay_signature: response.razorpay_signature,
                             internshipId: offer.internshipId,
                             offerId: offer._id,
-                            paymentId: orderData.paymentId
+                            paymentId: orderData.paymentId,
                           },
                           { headers: { Authorization: `Bearer ${token}` } }
                         );
-                        
+
                         if (verifyData.success) {
                           toast.success("✅ Payment completed successfully!");
+                          const completedPaymentId =
+                            verifyData.paymentId ||
+                            verifyData.payment?._id ||
+                            orderData.paymentId;
+                          const completedAmount =
+                            verifyData.amount ||
+                            verifyData.payment?.amount ||
+                            paymentAmount;
+                          const completedCurrency =
+                            verifyData.currency ||
+                            verifyData.payment?.currency ||
+                            currency;
                           setPaymentStatus({
                             paid: true,
-                            mongoPaymentId: verifyData.payment._id,
+                            mongoPaymentId: completedPaymentId,
                             paypalPaymentId: null, // deprecated
-                            amount: verifyData.payment.amount,
-                            currency: verifyData.payment.currency
+                            amount: completedAmount,
+                            currency: completedCurrency,
                           });
                           setShowPaymentModal(false);
-                          
+
                           // Now proceed with normal acceptance flow
                           setResponseType("Accepted");
                           setShowModal(true);
@@ -1399,30 +1453,58 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
                         }
                       } catch (err) {
                         console.error("Payment verification error:", err);
-                        toast.error("Payment verification error. Please contact support.");
+                        // Double-check backend status in case DB updated
+                        const latest = await refreshPaymentStatus();
+                        if (latest?.paid) {
+                          toast.success("✅ Payment completed successfully!");
+                          setShowPaymentModal(false);
+                          setResponseType("Accepted");
+                          setShowModal(true);
+                        } else {
+                          toast.error("Payment verification error. Please contact support.");
+                        }
+                      } finally {
+                        setPaymentStep(null);
                       }
+                    },
+                    modal: {
+                      ondismiss: async function () {
+                        const latest = await refreshPaymentStatus();
+                        if (latest?.paid) {
+                          setShowPaymentModal(false);
+                          setResponseType("Accepted");
+                          setShowModal(true);
+                        }
+                        setPaymentStep(null);
+                      },
                     },
                     prefill: {
                       name: userInfo?.name || "",
                       email: userInfo?.email || "",
-                      contact: userInfo?.phone || ""
+                      contact: userInfo?.phone || "",
                     },
                     theme: { color: "#4f46e5" },
                   };
-                  
+
                   const rzp = new window.Razorpay(options);
                   rzp.on("payment.failed", function (response) {
+                    setPaymentStep(null);
                     toast.error(response.error.description || "Payment failed");
                   });
                   rzp.open();
                 } catch (err) {
+                  setPaymentStep(null);
                   console.error("Razorpay integration error:", err);
                   toast.error(err.response?.data?.error || "Failed to start payment process");
                 }
               }}
-              className="w-full bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 transition"
+              className="w-full bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed transition"
             >
-              Pay with Razorpay
+              {paymentStep === "creating"
+                ? "Initializing Payment..."
+                : paymentStep === "verifying"
+                ? "Verifying Payment..."
+                : "Pay with Razorpay"}
             </button>
           </div>
         </div>
@@ -1458,9 +1540,10 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
             {/* Close button */}
             <button
               type="button"
+              disabled={loading}
               onClick={() => setShowModal(false)}
               aria-label="Close"
-              className="absolute right-3 top-3 h-9 w-9 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500"
+              className="absolute right-3 top-3 h-9 w-9 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               ×
             </button>
@@ -1473,7 +1556,7 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
               <p className="mt-2 text-sm text-gray-600">
                 Are you sure you want to{" "}
                 <span className="font-medium text-indigo-600">
-                  {responseType?.toLowerCase()}
+                  {responseType === "Accepted" ? "accept" : "reject"}
                 </span>{" "}
                 this offer?
               </p>
@@ -1481,20 +1564,33 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
               <div className="mt-6 flex gap-3">
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={confirmRespond}
-                  className={`flex-1 h-10 rounded-xl text-sm font-semibold text-white transition active:scale-[0.98]
+                  className={`flex-1 h-10 rounded-xl text-sm font-semibold text-white transition active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed
               ${responseType === "Accepted"
                       ? "bg-indigo-600 hover:bg-indigo-700"
                       : "bg-red-600 hover:bg-red-700"
                     }`}
                 >
-                  {responseType === "Accepted" ? "Yes, Accept" : "Yes, Reject"}
+                  {loading && (
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  )}
+                  <span>
+                    {loading
+                      ? responseType === "Accepted"
+                        ? "Accepting..."
+                        : "Rejecting..."
+                      : responseType === "Accepted"
+                      ? "Yes, Accept"
+                      : "Yes, Reject"}
+                  </span>
                 </button>
 
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => setShowModal(false)}
-                  className="flex-1 h-10 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 transition active:scale-[0.98]"
+                  className="flex-1 h-10 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>

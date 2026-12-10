@@ -10,6 +10,7 @@ const Notifications = ({ onNavigate }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [filterTab, setFilterTab] = useState("all"); // "all" | "unread"
   const navigate = useNavigate();
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -29,11 +30,16 @@ const Notifications = ({ onNavigate }) => {
         }
         const { data } = await axios.get(`/api/notifications/${studentId}`);
         if (data.success) {
-          setNotifications(
-            (data.notifications || []).map((n) => ({
+          const list = (data.notifications || [])
+            .map((n) => ({
               ...n,
               isRead: Boolean(n.read || n.isRead),
-            })),
+            }))
+            .filter((n) => !(n.link && n.link.includes("openDoubt") && n.isRead));
+          setNotifications(list);
+          const unread = list.filter((n) => !n.isRead).length;
+          window.dispatchEvent(
+            new CustomEvent("refreshNotifications", { detail: { unreadCount: unread } }),
           );
         } else {
           setError("Failed to fetch notifications");
@@ -80,24 +86,36 @@ const Notifications = ({ onNavigate }) => {
       if (/^https?:\/\//i.test(link)) {
         const url = new URL(link);
 
-        if (url.origin === window.location.origin) {
-          // Same-origin absolute URL → treat like an internal path
+        // If it's a PDF file, open it directly in a new tab
+        if (/\.pdf(\?|$)/i.test(url.pathname)) {
+          window.open(link, "_blank", "noopener,noreferrer");
+          return;
+        }
+
+        // If it points to our app (same origin, edutechex domain, or app routes), navigate internally
+        const isOurApp =
+          url.origin === window.location.origin ||
+          url.hostname.includes("edutechex.com") ||
+          url.pathname.startsWith("/user-main-page") ||
+          url.pathname.startsWith("/b2b-main-page") ||
+          url.pathname.startsWith("/partner-main-page");
+
+        if (isOurApp) {
           const openTab = url.searchParams.get("openTab");
           const targetPath = url.pathname + url.search + url.hash;
 
           if (url.pathname !== window.location.pathname) {
-            // Navigating to a different page; dispatch after mount
             navigate(targetPath);
             if (openTab) dispatchOpenTab(openTab, true);
           } else {
-            // Already on the target page; fire immediately
             if (openTab) dispatchOpenTab(openTab, false);
             navigate(targetPath);
           }
-        } else {
-          // Cross-origin → open in new tab
-          window.open(link, "_blank", "noopener,noreferrer");
+          return;
         }
+
+        // External link → open in new tab
+        window.open(link, "_blank", "noopener,noreferrer");
         return;
       }
 
@@ -181,9 +199,23 @@ const Notifications = ({ onNavigate }) => {
 
   // ── Mark single as read ────────────────────────────────────────────────────
   const markOneRead = useCallback(async (id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n._id === id ? { ...n, isRead: true } : n)),
-    );
+    // 1. Instantly update local state and notify Navbar
+    setNotifications((prev) => {
+      const target = prev.find((n) => n._id === id);
+      const isDoubtMsg = Boolean(target?.link && target.link.includes("openDoubt"));
+      const updated = isDoubtMsg
+        ? prev.filter((n) => n._id !== id)
+        : prev.map((n) => (n._id === id ? { ...n, isRead: true, read: true } : n));
+      const remainingUnread = updated.filter((n) => !n.isRead && !n.read).length;
+      window.dispatchEvent(
+        new CustomEvent("refreshNotifications", {
+          detail: { unreadCount: remainingUnread },
+        }),
+      );
+      return updated;
+    });
+
+    // 2. Persist to backend
     try {
       await axios.put(`/api/notifications/read/${id}`);
     } catch (err) {
@@ -193,22 +225,74 @@ const Notifications = ({ onNavigate }) => {
 
   // ── Mark all read ──────────────────────────────────────────────────────────
   const markAllRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    // 1. Instantly update UI locally and notify Navbar
+    setNotifications((prev) =>
+      prev
+        .filter((n) => !(n.link && n.link.includes("openDoubt")))
+        .map((n) => ({ ...n, isRead: true, read: true })),
+    );
+    window.dispatchEvent(
+      new CustomEvent("refreshNotifications", { detail: { unreadCount: 0 } }),
+    );
+
+    // 2. Persist to backend
     try {
       const userInfo =
         JSON.parse(localStorage.getItem("studentInfo")) ||
         JSON.parse(localStorage.getItem("userInfo"));
-      const studentId = userInfo?._id;
-      await axios.put(`/api/notifications/read-all`, { studentId });
+      const studentId = userInfo?._id || userInfo?.studentId || userInfo?.id;
+      if (studentId) {
+        await axios.put(`/api/notifications/read-all`, { studentId });
+      }
     } catch (err) {
       console.error("Error marking all read:", err);
     }
   };
 
+  // ── Clear already read notifications ──────────────────────────────────────
+  const clearRead = async () => {
+    try {
+      const userInfo =
+        JSON.parse(localStorage.getItem("studentInfo")) ||
+        JSON.parse(localStorage.getItem("userInfo"));
+      const studentId = userInfo?._id || userInfo?.studentId || userInfo?.id;
+      if (studentId) {
+        await axios.delete(`/api/notifications/clear-read`, { data: { studentId } });
+      }
+      setNotifications((prev) => {
+        const remaining = prev.filter((n) => !n.isRead && !n.read);
+        window.dispatchEvent(
+          new CustomEvent("refreshNotifications", { detail: { unreadCount: remaining.length } }),
+        );
+        return remaining;
+      });
+    } catch (err) {
+      console.error("Error clearing read notifications:", err);
+    }
+  };
+
+  const displayedNotifications =
+    filterTab === "unread"
+      ? notifications.filter((n) => !n.isRead)
+      : notifications;
+
   // ── Main notification click ────────────────────────────────────────────────
   const handleNotificationClick = async (notification, e) => {
     e?.stopPropagation();
-    if (!notification.isRead) await markOneRead(notification._id);
+    const isDoubtMessageAlert = Boolean(notification.link && notification.link.includes("openDoubt"));
+    if (isDoubtMessageAlert) {
+      setNotifications((prev) => {
+        const updated = prev.filter((n) => n._id !== notification._id);
+        const remainingUnread = updated.filter((n) => !n.isRead && !n.read).length;
+        window.dispatchEvent(
+          new CustomEvent("refreshNotifications", { detail: { unreadCount: remainingUnread } }),
+        );
+        return updated;
+      });
+      axios.delete(`/api/notifications/${notification._id}`).catch(() => {});
+    } else if (!notification.isRead) {
+      markOneRead(notification._id);
+    }
     navigateToLink(notification.link);
   };
 
@@ -217,74 +301,118 @@ const Notifications = ({ onNavigate }) => {
     e?.stopPropagation();
     try {
       await axios.delete(`/api/notifications/${notification._id}`);
-      setNotifications((prev) =>
-        prev.filter((n) => n._id !== notification._id),
-      );
+      setNotifications((prev) => {
+        const updated = prev.filter((n) => n._id !== notification._id);
+        const remainingUnread = updated.filter((n) => !n.isRead && !n.read).length;
+        window.dispatchEvent(
+          new CustomEvent("refreshNotifications", { detail: { unreadCount: remainingUnread } }),
+        );
+        return updated;
+      });
       setOpenMenuId(null);
     } catch (err) {
       console.error("Error deleting notification:", err);
     }
   };
 
+  // ── Helper to determine if a notification links to a true downloadable file ─
+  const isDownloadable = (notification) => {
+    if (!notification?.link && !notification?.pdfUrl && !notification?.attachmentUrl) return false;
+    const link = String(notification.link || "").trim();
+
+    // Any in-app web application page route is NEVER a downloadable binary file
+    const isWebPageRoute = /\/(user-main-page|partner-main-page|admin-main-page|school-main-page|student|dashboard)/i.test(link);
+    if (isWebPageRoute) return false;
+
+    // Must have a real downloadable binary file extension (.pdf, .docx, .zip, etc.)
+    const hasDownloadableExtension = /\.(pdf|docx?|zip|png|jpe?g)(\?|$)/i.test(link);
+
+    // Or explicit attachment URL that is a file
+    const hasAttachment = Boolean(
+      (notification.attachmentUrl && /\.(pdf|docx?|zip|png|jpe?g)(\?|$)/i.test(notification.attachmentUrl)) ||
+      (notification.pdfUrl && /\.pdf(\?|$)/i.test(notification.pdfUrl))
+    );
+
+    return hasDownloadableExtension || hasAttachment;
+  };
+
   // ── Download helper ────────────────────────────────────────────────────────
   // For same-origin links use fetch+blob so the browser actually downloads.
   // For cross-origin links fall back to window.open (download attr is ignored
   // by the browser on cross-origin resources).
-  const handleDownload = useCallback(async (link, filename = "document") => {
+  const handleDownload = useCallback(async (link, filename = "document.pdf") => {
     if (!link) return;
     try {
       const isAbsolute = /^https?:\/\//i.test(link);
       const isSameOrigin =
-        !isAbsolute || new URL(link).origin === window.location.origin;
+        !isAbsolute || new URL(link, window.location.origin).origin === window.location.origin;
 
-      if (isSameOrigin) {
-        const response = await fetch(link, { credentials: "include" });
-        if (!response.ok) throw new Error("Network response was not ok");
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = blobUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(blobUrl);
-      } else {
-        // Cross-origin: best-effort via new tab (browser decides whether to download)
+      // Cross-origin file (e.g. S3 PDF link) → open directly in new tab or trigger download
+      if (!isSameOrigin) {
         window.open(link, "_blank", "noopener,noreferrer");
+        return;
       }
+
+      // Same-origin file download
+      const response = await fetch(link, { credentials: "include" });
+      if (!response.ok) throw new Error("Network response was not ok");
+
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
+
+      // Guard: Never save HTML or JSON page responses as a binary document
+      if (contentType.includes("text/html") || contentType.includes("application/json")) {
+        console.warn("Target is a web page or API response, navigating instead of downloading binary:", link);
+        navigateToLink(link);
+        return;
+      }
+
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
     } catch (err) {
       console.error("Download failed:", err);
-      // Last-resort fallback
-      window.open(link, "_blank", "noopener,noreferrer");
+      // Last-resort fallback: navigate to view
+      navigateToLink(link);
     }
-  }, []);
+  }, [navigateToLink]);
 
-  const linkLabel = (type) => {
-    if (type === "offer") return "📄 View Offer Letter";
-    if (type === "recommendation") return "📄 View Recommendation";
-    if (type === "schedule") return "📅 View Schedule";
+  const linkLabel = (type, title = "") => {
+    const t = (title || "").toLowerCase();
+    if (type === "offer" || t.includes("offer")) return "📄 View Offer Letter";
+    if (type === "certificate" || t.includes("certificate")) return "🎓 View Certificate";
+    if (type === "recommendation" || t.includes("recommendation") || t.includes("profile update")) return "📄 View Recommendations";
+    if (type === "schedule" || t.includes("schedule")) return "📅 View Schedule";
+    if (t.includes("assessment")) return "📝 View Assessment";
     return "🔗 View Details";
   };
 
-  const menuOpenLabel = (type) => {
-    if (type === "offer") return "Open Offer Letter";
-    if (type === "recommendation") return "Open Recommendation";
-    if (type === "schedule") return "Open Schedule";
+  const menuOpenLabel = (type, title = "") => {
+    const t = (title || "").toLowerCase();
+    if (type === "offer" || t.includes("offer")) return "Open Offer Letter";
+    if (type === "certificate" || t.includes("certificate")) return "View Certificate";
+    if (type === "recommendation" || t.includes("recommendation") || t.includes("profile update")) return "Open Recommendations";
+    if (type === "schedule" || t.includes("schedule")) return "Open Schedule";
+    if (t.includes("assessment")) return "Open Assessment";
     return "Open Details";
   };
 
-  const menuDownloadLabel = (type) => {
-    if (type === "offer") return "Download Offer Letter";
-    if (type === "recommendation") return "Download Recommendation";
-    if (type === "schedule") return "Download Schedule";
+  const menuDownloadLabel = (type, title = "") => {
+    const t = (title || "").toLowerCase();
+    if (type === "offer" || t.includes("offer")) return "Download Offer Letter";
+    if (type === "certificate" || t.includes("certificate")) return "Download Certificate";
     return "Download Attachment";
   };
 
-  const downloadFilename = (type) => {
-    if (type === "offer") return "offer-letter.pdf";
-    if (type === "recommendation") return "recommendation.pdf";
-    if (type === "schedule") return "schedule.pdf";
+  const downloadFilename = (type, title = "") => {
+    const t = (title || "").toLowerCase();
+    if (type === "offer" || t.includes("offer")) return "offer-letter.pdf";
+    if (type === "certificate" || t.includes("certificate")) return "certificate.pdf";
     return "document.pdf";
   };
 
@@ -312,14 +440,52 @@ const Notifications = ({ onNavigate }) => {
           </p>
         </div>
 
-        <button
-          onClick={markAllRead}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-white text-gray-700 hover:bg-gray-50 border border-gray-200 hover:border-gray-300 px-3 py-1.5 rounded-xl shadow-xs transition active:scale-95 whitespace-nowrap"
-          aria-label="Mark all as read"
-        >
-          <ArrowPathIcon className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
-          <span>Mark all read</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {/* All / Unread Filter Tabs */}
+          <div className="flex items-center bg-gray-200/80 p-1 rounded-xl text-xs font-semibold">
+            <button
+              onClick={() => setFilterTab("all")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                filterTab === "all"
+                  ? "bg-white text-blue-600 shadow-xs"
+                  : "text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              All ({notifications.length})
+            </button>
+            <button
+              onClick={() => setFilterTab("unread")}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                filterTab === "unread"
+                  ? "bg-white text-blue-600 shadow-xs"
+                  : "text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              Unread ({unreadCount})
+            </button>
+          </div>
+
+          {unreadCount > 0 && (
+            <button
+              onClick={markAllRead}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-white text-gray-700 hover:bg-gray-50 border border-gray-200 hover:border-gray-300 px-3 py-1.5 rounded-xl shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+              aria-label="Mark all as read"
+            >
+              <ArrowPathIcon className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+              <span>Mark all read</span>
+            </button>
+          )}
+
+          {notifications.some((n) => n.isRead) && (
+            <button
+              onClick={clearRead}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 px-3 py-1.5 rounded-xl shadow-xs transition active:scale-95 whitespace-nowrap cursor-pointer"
+              title="Clear all read notifications"
+            >
+              <span>Clear read</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* States */}
@@ -330,16 +496,18 @@ const Notifications = ({ onNavigate }) => {
         </div>
       ) : error ? (
         <div className="text-red-500 font-medium text-sm">{error}</div>
-      ) : notifications.length === 0 ? (
+      ) : displayedNotifications.length === 0 ? (
         <div className="text-center py-16">
           <CheckCircleIcon className="w-10 h-10 text-green-400 mx-auto mb-3" />
           <p className="text-gray-500 text-sm">
-            You're all caught up — no notifications.
+            {filterTab === "unread"
+              ? "You're all caught up — no unread notifications."
+              : "You're all caught up — no notifications."}
           </p>
         </div>
       ) : (
         <ul className="space-y-3.5 sm:space-y-4">
-          {notifications.map((notification) => (
+          {displayedNotifications.map((notification) => (
             <li
               key={notification._id}
               onClick={(e) => handleNotificationClick(notification, e)}
@@ -422,7 +590,7 @@ const Notifications = ({ onNavigate }) => {
                   {notification.link && (
                     <div className="mt-2">
                       <span className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2 transition-colors">
-                        {linkLabel(notification.type)}
+                        {linkLabel(notification.type, notification.title)}
                       </span>
                     </div>
                   )}
@@ -440,34 +608,54 @@ const Notifications = ({ onNavigate }) => {
                   className="mt-3.5 pt-3 border-t border-gray-200/80 w-full flex flex-wrap items-center justify-end gap-2"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  {/* Mark as read toggle if unread */}
+                  {!notification.isRead && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markOneRead(notification._id);
+                        setOpenMenuId(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg shadow-xs transition active:scale-95"
+                      title="Mark as read"
+                    >
+                      <span>✓</span>
+                      <span>Mark as read</span>
+                    </button>
+                  )}
+
                   {notification.link && (
                     <>
                       <button
                         type="button"
                         onClick={() => {
+                          if (!notification.isRead) markOneRead(notification._id);
                           navigateToLink(notification.link);
                           setOpenMenuId(null);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg shadow-xs transition active:scale-95"
                       >
                         <span>📄</span>
-                        <span>{menuOpenLabel(notification.type)}</span>
+                        <span>{menuOpenLabel(notification.type, notification.title)}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleDownload(
-                            notification.link,
-                            downloadFilename(notification.type),
-                          );
-                          setOpenMenuId(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg shadow-xs transition active:scale-95"
-                      >
-                        <span>⬇️</span>
-                        <span>{menuDownloadLabel(notification.type)}</span>
-                      </button>
+                      {isDownloadable(notification) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!notification.isRead) markOneRead(notification._id);
+                            handleDownload(
+                              notification.link || notification.pdfUrl || notification.attachmentUrl,
+                              downloadFilename(notification.type, notification.title),
+                            );
+                            setOpenMenuId(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-700 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg shadow-xs transition active:scale-95"
+                        >
+                          <span>⬇️</span>
+                          <span>{menuDownloadLabel(notification.type, notification.title)}</span>
+                        </button>
+                      )}
                     </>
                   )}
 

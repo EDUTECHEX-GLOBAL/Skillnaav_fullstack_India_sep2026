@@ -134,6 +134,15 @@ const CVBuilder = ({ profile: propProfile, onClose }) => {
       curY += 5;
     };
 
+    const drawWrappedLines = (lines, lineHeight = 4, spacingAfter = 2) => {
+      lines.forEach((line) => {
+        checkPageBreak(lineHeight + 2);
+        doc.text(line, marginX, curY);
+        curY += lineHeight;
+      });
+      curY += spacingAfter;
+    };
+
     // Summary
     if (data.summary && data.summary.trim()) {
       drawSectionHeader("Professional Summary");
@@ -141,8 +150,7 @@ const CVBuilder = ({ profile: propProfile, onClose }) => {
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
       const splitSummary = doc.splitTextToSize(data.summary.trim(), contentWidth);
-      doc.text(splitSummary, marginX, curY);
-      curY += splitSummary.length * 4 + 2;
+      drawWrappedLines(splitSummary, 4, 2);
     }
 
     // Education
@@ -192,8 +200,7 @@ const CVBuilder = ({ profile: propProfile, onClose }) => {
           doc.setFontSize(7.5);
           doc.setTextColor(71, 85, 105);
           const splitDesc = doc.splitTextToSize(exp.description, contentWidth);
-          doc.text(splitDesc, marginX, curY);
-          curY += splitDesc.length * 3.5 + 2;
+          drawWrappedLines(splitDesc, 3.5, 2);
         } else {
           curY += 2;
         }
@@ -267,8 +274,7 @@ const CVBuilder = ({ profile: propProfile, onClose }) => {
           doc.setFontSize(7.5);
           doc.setTextColor(71, 85, 105);
           const splitDesc = doc.splitTextToSize(proj.description, contentWidth);
-          doc.text(splitDesc, marginX, curY);
-          curY += splitDesc.length * 3.5 + 2;
+          drawWrappedLines(splitDesc, 3.5, 2);
         } else {
           curY += 2;
         }
@@ -308,8 +314,8 @@ const CVBuilder = ({ profile: propProfile, onClose }) => {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(7.5);
         doc.setTextColor(71, 85, 105);
-        doc.text(langStr, marginX, curY);
-        curY += 5;
+        const splitLang = doc.splitTextToSize(langStr, contentWidth);
+        drawWrappedLines(splitLang, 4, 2);
       }
     }
 

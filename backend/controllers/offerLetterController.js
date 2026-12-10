@@ -61,10 +61,23 @@ const sendOfferLetter = async (req, res) => {
     try {
       studentObjId = new mongoose.Types.ObjectId(studentId);
       internshipObjId = new mongoose.Types.ObjectId(internshipId);
-      normalizedStart = new Date(new Date(startDate).setHours(0, 0, 0, 0));
+      if (typeof startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())) {
+        const [y, m, d] = startDate.trim().split('-').map(Number);
+        normalizedStart = new Date(y, m - 1, d);
+      } else {
+        normalizedStart = new Date(new Date(startDate).setHours(0, 0, 0, 0));
+      }
       if (isNaN(normalizedStart.getTime())) throw new Error('Invalid startDate');
     } catch (e) {
       return res.status(400).json({ error: e.message });
+    }
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    if (normalizedStart < todayStart) {
+      return res.status(400).json({
+        error: "Joining date cannot be in the past. Please select today or a future date.",
+      });
     }
 
     // Fix Bug 8: prevent duplicate offer letters for the same student+internship

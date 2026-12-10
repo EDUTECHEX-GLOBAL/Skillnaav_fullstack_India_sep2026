@@ -44,20 +44,6 @@ const StatusBadge = ({ status }) => (
   </span>
 );
 
-const ApprovalBadge = ({ approvalStatus }) => {
-  const styles = {
-    Approved: "bg-emerald-50 text-emerald-700 border border-emerald-200",
-    Pending:  "bg-amber-50 text-amber-600 border border-amber-200",
-    Rejected: "bg-red-50 text-red-600 border border-red-200",
-  };
-  const icons = { Approved: "✓", Pending: "⏳", Rejected: "✕" };
-  return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${styles[approvalStatus] ?? "bg-gray-100 text-gray-400 border border-gray-200"}`}>
-      {icons[approvalStatus] ?? "—"} {approvalStatus ?? "—"}
-    </span>
-  );
-};
-
 const Avatar = ({ name, index }) => {
   const colors = [
     "bg-teal-100 text-teal-700",
@@ -86,7 +72,7 @@ const SummaryCard = ({ label, value, colorClass, icon }) => (
 
 const SkeletonRow = () => (
   <tr className="border-b border-gray-50 animate-pulse">
-    {[...Array(7)].map((_, i) => (
+    {[...Array(6)].map((_, i) => (
       <td key={i} className="px-4 py-3"><div className="h-4 bg-gray-100 rounded w-full" /></td>
     ))}
   </tr>
@@ -173,7 +159,7 @@ const PartnerSubscriptions = () => {
       <div>
         <h1 className="text-xl font-semibold text-gray-800">Partner Subscriptions</h1>
         <p className="text-sm text-gray-500 mt-0.5">
-          All registered partners — plan, approval, and subscription status
+          All registered partners — plan and subscription status
         </p>
       </div>
 
@@ -209,13 +195,27 @@ const PartnerSubscriptions = () => {
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search company, email, plan…"
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-transparent"
-        />
+        <div className="relative w-full sm:w-72">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search company, email, plan…"
+            className="input-reset border border-gray-200 rounded-lg pl-3 pr-8 py-2 text-sm text-gray-700 bg-white w-full focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-transparent"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 rounded-full transition-colors"
+              aria-label="Clear search"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
         <div className="flex gap-1.5 flex-wrap">
           {STATUS_FILTERS.map((f) => (
             <button
@@ -238,7 +238,7 @@ const PartnerSubscriptions = () => {
         </div>
       </div>
 
-      {/* Table — 7 focused columns */}
+      {/* Table — 6 focused columns */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -271,9 +271,6 @@ const PartnerSubscriptions = () => {
                 >
                   Days Left <SortIcon col="daysLeft" />
                 </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                  Approval
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -281,7 +278,7 @@ const PartnerSubscriptions = () => {
                 [...Array(8)].map((_, i) => <SkeletonRow key={i} />)
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-gray-400 text-sm">
+                  <td colSpan={6} className="px-4 py-12 text-center text-gray-400 text-sm">
                     No partners match your filters.
                   </td>
                 </tr>
@@ -337,11 +334,6 @@ const PartnerSubscriptions = () => {
                     {/* Days Left */}
                     <td className={`px-4 py-3 text-sm font-mono ${daysLeftStyle(p.daysLeft)}`}>
                       {formatDaysLeft(p.daysLeft)}
-                    </td>
-
-                    {/* Approval */}
-                    <td className="px-4 py-3">
-                      <ApprovalBadge approvalStatus={p.approvalStatus} />
                     </td>
                   </tr>
                 ))

@@ -211,13 +211,27 @@ const StudentSubscriptions = () => {
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, email, university…"
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-transparent"
-        />
+        <div className="relative w-full sm:w-72">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, email, university…"
+            className="input-reset border border-gray-200 rounded-lg pl-3 pr-8 py-2 text-sm text-gray-700 bg-white w-full focus:outline-none focus:ring-2 focus:ring-teal-300 focus:border-transparent"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 rounded-full transition-colors"
+              aria-label="Clear search"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
         <div className="flex gap-1.5 flex-wrap">
           {STATUS_FILTERS.map((f) => (
             <button

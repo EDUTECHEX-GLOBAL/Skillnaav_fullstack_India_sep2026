@@ -14,7 +14,7 @@ import {
 } from "../../../../utils/validators";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
-const SuccessModal = ({ onOk }) => (
+const SuccessModal = ({ autoApproved = false, onOk }) => (
   <div
     className="fixed inset-0 z-[9999] flex items-center justify-center"
     style={{ background: "rgba(0,0,0,0.45)", backdropFilter: "blur(4px)" }}
@@ -62,8 +62,9 @@ const SuccessModal = ({ onOk }) => (
         className="text-sm text-gray-500 mb-7 text-center"
         style={{ fontFamily: "'Poppins', sans-serif" }}
       >
-        Your internship has been submitted successfully and is pending admin
-        approval.
+        {autoApproved
+          ? "Your internship has been submitted successfully and is now live."
+          : "Your internship has been submitted successfully and is pending admin approval."}
       </p>
       <button
         onClick={onOk}
@@ -288,6 +289,7 @@ const PostAJob = () => {
   const [uploading, setUploading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [postedAutoApproved, setPostedAutoApproved] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [userType, setUserType] = useState("");
   const [freemiumAlert, setFreemiumAlert] = useState("");
@@ -691,15 +693,22 @@ const PostAJob = () => {
       setTimeout(() => setErrorMessage(""), 6000);
       return;
     }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const start = new Date(formData.startDate + "T00:00:00");
+    if (isNaN(start.getTime()) || start < today) {
+      setErrorMessage("Start Date cannot be a past date.");
+      setTimeout(() => setErrorMessage(""), 6000);
+      return;
+    }
     if (!formData.endDateOrDuration) {
       setErrorMessage("Please select an End Date.");
       setTimeout(() => setErrorMessage(""), 6000);
       return;
     }
-    const start = new Date(formData.startDate + "T00:00:00");
     const end = new Date(formData.endDateOrDuration + "T00:00:00");
     const minEnd = addOneMonth(start);
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < minEnd) {
+    if (isNaN(end.getTime()) || end < minEnd) {
       setErrorMessage("Internship duration must be at least 1 month.");
       setTimeout(() => setErrorMessage(""), 6000);
       return;
@@ -713,6 +722,25 @@ const PostAJob = () => {
       setErrorMessage("Please select an Internship Type.");
       setTimeout(() => setErrorMessage(""), 6000);
       return;
+    }
+
+    const currentPostType = (formData.internshipType || "").toUpperCase();
+    if (currentPostType === "STIPEND" || currentPostType === "PAID") {
+      const amt = Number(formData.compensationDetails?.amount);
+      if (
+        formData.compensationDetails?.amount === undefined ||
+        formData.compensationDetails?.amount === null ||
+        formData.compensationDetails?.amount === "" ||
+        isNaN(amt) ||
+        amt <= 0
+      ) {
+        const typeLabel = currentPostType === "PAID" ? "Paid" : "Stipend";
+        setErrorMessage(
+          `Please enter a valid compensation amount greater than 0 for ${typeLabel} internships.`
+        );
+        setTimeout(() => setErrorMessage(""), 6000);
+        return;
+      }
     }
 
     const pid = localStorage.getItem("partnerId");
@@ -733,9 +761,10 @@ const PostAJob = () => {
         formData.compensationDetails && formData.internshipType !== "FREE"
           ? {
               ...formData.compensationDetails,
+              amount: Number(formData.compensationDetails.amount),
               currency: "INR",
             }
-          : formData.compensationDetails,
+          : { type: "FREE", amount: 0, currency: null, frequency: null },
       imgUrl: formData.imgUrl || edutechex_logo_white,
       internshipMode: (formData.mode || "ONLINE").toUpperCase(),
       location: formData.state
@@ -755,6 +784,9 @@ const PostAJob = () => {
       const res = await axios.post("/api/interns", payload);
       saveJob(res.data);
       resetForm();
+      setPostedAutoApproved(
+        Boolean(res.data?.adminApproved || res.data?.adminStatus === "approved")
+      );
       setShowSuccessModal(true);
     } catch (err) {
       console.error("Error posting internship:", err);
@@ -1034,6 +1066,15 @@ const PostAJob = () => {
                     duration: "",
                   }));
                 } else {
+                  const today = new Date();
+                  today.setHours(0, 0, 0, 0);
+                  const selectedDate = new Date(date);
+                  selectedDate.setHours(0, 0, 0, 0);
+                  if (selectedDate < today) {
+                    setErrorMessage("Start Date cannot be a past date.");
+                    setTimeout(() => setErrorMessage(""), 6000);
+                    return;
+                  }
                   const y = date.getFullYear();
                   const m = String(date.getMonth() + 1).padStart(2, "0");
                   const d = String(date.getDate()).padStart(2, "0");
@@ -1056,7 +1097,6 @@ const PostAJob = () => {
               }}
               minDate={(() => {
                 const d = new Date();
-                d.setDate(1);
                 d.setHours(0, 0, 0, 0);
                 return d;
               })()}
@@ -1064,12 +1104,13 @@ const PostAJob = () => {
               placeholderText="Select start date (YYYY-MM-DD)"
               popperPlacement="bottom-start"
               popperClassName="!z-[9999]"
+              onKeyDown={(e) => e.preventDefault()}
               className="w-full h-12 box-border p-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-teal-500 font-poppins text-sm cursor-pointer"
               wrapperClassName="w-full"
             />
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            Internship can start from any date this month or later.
+            Internship can start from today or a future date.
           </p>
         </div>
 
@@ -1112,6 +1153,7 @@ const PostAJob = () => {
               placeholderText="Select end date (YYYY-MM-DD)"
               popperPlacement="bottom-start"
               popperClassName="!z-[9999]"
+              onKeyDown={(e) => e.preventDefault()}
               className="w-full h-12 box-border p-3 border border-gray-300 rounded-lg bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-teal-500 font-poppins text-sm cursor-pointer"
               wrapperClassName="w-full"
             />
@@ -1452,20 +1494,40 @@ const PostAJob = () => {
           <div className="space-y-4">
             <div>
               <label className="block text-gray-700 font-medium mb-2">
-                Amount
+                Amount <span className="text-red-500">*</span>
               </label>
               {/*Add the style attribute for alignment - 04-08-2026 */}
               <input
                 type="number"
                 name="compensationDetails.amount"
-                value={formData.compensationDetails.amount || ""}
+                value={
+                  formData.compensationDetails?.amount !== undefined &&
+                  formData.compensationDetails?.amount !== null
+                    ? formData.compensationDetails.amount
+                    : ""
+                }
                 onChange={handleChange}
                 required
-                min="0"
-                className={inputCls}
+                min="1"
+                className={`${inputCls} ${
+                  formData.compensationDetails?.amount !== undefined &&
+                  formData.compensationDetails?.amount !== null &&
+                  formData.compensationDetails?.amount !== "" &&
+                  Number(formData.compensationDetails?.amount) <= 0
+                    ? "border-red-500 focus:ring-red-400 bg-red-50/20"
+                    : ""
+                }`}
                 style={{ marginTop: "0px" }}
-                placeholder="Enter amount"
+                placeholder="Enter amount (> 0)"
               />
+              {formData.compensationDetails?.amount !== undefined &&
+                formData.compensationDetails?.amount !== null &&
+                formData.compensationDetails?.amount !== "" &&
+                Number(formData.compensationDetails?.amount) <= 0 && (
+                  <p className="text-red-500 text-xs mt-1 font-medium">
+                    Amount must be greater than 0
+                  </p>
+                )}
             </div>
 
             <div>
@@ -1491,8 +1553,8 @@ const PostAJob = () => {
         )}
 
         {/* Open for Applications */}
-        <div>
-          <label className="inline-flex items-center space-x-2">
+        <div className="flex items-center my-2">
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
               name="applicationOpen"
@@ -1503,10 +1565,9 @@ const PostAJob = () => {
                   applicationOpen: e.target.checked,
                 }))
               }
-              className="form-checkbox h-5 w-5 text-teal-600"
+              className="h-5 w-5 text-teal-600 rounded border-gray-300 focus:ring-teal-500 cursor-pointer"
             />
-            {/*Add "mt-4" style for alignment - 04-08-2026 */}
-            <span className="mt-4 text-gray-700 font-medium">
+            <span className="text-gray-700 font-medium text-sm leading-none">
               Open for Applications
             </span>
           </label>
@@ -1526,6 +1587,7 @@ const PostAJob = () => {
       {/* Success modal */}
       {showSuccessModal && (
         <SuccessModal
+          autoApproved={postedAutoApproved}
           onOk={() => {
             setShowSuccessModal(false);
             handleSelectTab("your-job-posts");

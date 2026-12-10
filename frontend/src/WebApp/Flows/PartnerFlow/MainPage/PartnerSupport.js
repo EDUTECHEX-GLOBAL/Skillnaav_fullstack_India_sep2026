@@ -1158,7 +1158,6 @@ const PartnerSupport = () => {
   const pBg = isEsc
     ? "from-orange-500 to-red-500"
     : "from-indigo-600 to-blue-600";
-  const pRing = isEsc ? "focus:ring-orange-400" : "focus:ring-indigo-500";
 
   const scrollDown = useCallback(() => {
     setTimeout(
@@ -2486,6 +2485,7 @@ const PartnerSupport = () => {
                         </button>
                         <input
                           type="text"
+                          className="input-reset"
                           placeholder={
                             isListening
                               ? "Listening..."
@@ -2497,6 +2497,7 @@ const PartnerSupport = () => {
                           }
                           style={{
                             flex: 1,
+                            margin: 0,
                             height: 38,
                             boxSizing: "border-box",
                             border: "1.5px solid #d1d5db",
@@ -2509,8 +2510,6 @@ const PartnerSupport = () => {
                             background: "#fff",
                             color: "#1f2937",
                             transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                            display: "flex",
-                            alignItems: "center",
                           }}
                           onFocus={(e) => {
                             e.target.style.borderColor = "#6366f1";

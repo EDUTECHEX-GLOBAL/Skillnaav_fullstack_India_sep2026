@@ -117,7 +117,7 @@ export const staticFaqData = {
     {
       faq: "Is there a fee to use the platform?",
       answer:
-        "No, our platform is free for students to explore. There are no hidden fees or charges for basic accounts.",
+        "You can start with our Free plan (₹0) to explore internships with limited applications. For expanded limits, AI resume and mock interview tools, and mentorship, optional paid subscription plans (Premium Basic and Premium Plus) and custom Institutional (B2B) plans are available. Any internship program fee is shown upfront with no hidden charges.",
     },
     {
       faq: "Can students receive academic credit for their internships?",

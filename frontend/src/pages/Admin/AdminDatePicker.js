@@ -17,27 +17,48 @@ const MONTH_NAMES = [
   "December",
 ];
 
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
 const AdminDatePicker = ({
   value = "",
   onChange,
   placeholder = "dd-mm-yyyy",
   className = "",
+  buttonClassName = "",
+  popupAlign = "auto",
+  includeTime = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
+  const popupRef = useRef(null);
+
+  const [datePart, timePart] = useMemo(() => {
+    const raw = String(value || "").trim();
+    if (!raw) return ["", ""];
+    if (raw.includes("T")) {
+      const [dp, tp] = raw.split("T");
+      return [dp || "", (tp || "").slice(0, 5)];
+    }
+    return [raw.slice(0, 10), ""];
+  }, [value]);
+
+  const selectedHour = timePart && /^\d{2}:\d{2}$/.test(timePart) ? timePart.slice(0, 2) : "23";
+  const selectedMinute = timePart && /^\d{2}:\d{2}$/.test(timePart) ? timePart.slice(3, 5) : "59";
 
   // Parse YYYY-MM-DD
   const selectedDate = useMemo(() => {
-    if (!value) return null;
-    const parts = value.split("-");
+    if (!datePart) return null;
+    const parts = datePart.split("-");
     if (parts.length === 3) {
       const year = parseInt(parts[0], 10);
       const month = parseInt(parts[1], 10) - 1;
       const day = parseInt(parts[2], 10);
-      return new Date(year, month, day);
+      const parsed = new Date(year, month, day);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
     }
     return null;
-  }, [value]);
+  }, [datePart]);
 
   // Current view month and year
   const [viewDate, setViewDate] = useState(() => {
@@ -51,6 +72,15 @@ const AdminDatePicker = ({
       setViewDate(new Date(selectedDate));
     }
   }, [selectedDate]);
+
+  // Ensure open dropdown stays visible inside scrollable modals/containers
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      popupRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -123,13 +153,26 @@ const AdminDatePicker = ({
     return days;
   }, [currentYear, currentMonth]);
 
-  const formatDisplayDate = (val) => {
-    if (!val) return "";
-    const parts = val.split("-");
+  const formatDisplayDate = () => {
+    if (!datePart) return "";
+    const parts = datePart.split("-");
     if (parts.length === 3) {
-      return `${parts[2]}-${parts[1]}-${parts[0]}`; // DD-MM-YYYY
+      const formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`; // DD-MM-YYYY
+      return includeTime ? `${formattedDate} ${selectedHour}:${selectedMinute}` : formattedDate;
     }
-    return val;
+    return value;
+  };
+
+  const emitDateAndTime = (nextDateStr, nextHour = selectedHour, nextMinute = selectedMinute) => {
+    if (!nextDateStr) {
+      onChange("");
+      return;
+    }
+    if (includeTime) {
+      onChange(`${nextDateStr}T${nextHour}:${nextMinute}`);
+    } else {
+      onChange(nextDateStr);
+    }
   };
 
   const handleSelectDay = (year, month, day, e) => {
@@ -137,8 +180,20 @@ const AdminDatePicker = ({
     const mm = String(month + 1).padStart(2, "0");
     const dd = String(day).padStart(2, "0");
     const dateStr = `${year}-${mm}-${dd}`;
-    onChange(dateStr);
-    setIsOpen(false);
+    emitDateAndTime(dateStr);
+    if (!includeTime) {
+      setIsOpen(false);
+    }
+  };
+
+  const handleTimeChange = (nextHour, nextMinute) => {
+    let targetDate = datePart;
+    if (!targetDate) {
+      const today = new Date();
+      targetDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+      setViewDate(today);
+    }
+    emitDateAndTime(targetDate, nextHour, nextMinute);
   };
 
   const handleClear = (e) => {
@@ -154,9 +209,16 @@ const AdminDatePicker = ({
     const mm = String(today.getMonth() + 1).padStart(2, "0");
     const dd = String(today.getDate()).padStart(2, "0");
     const dateStr = `${yyyy}-${mm}-${dd}`;
-    onChange(dateStr);
-    setViewDate(today);
-    setIsOpen(false);
+    if (includeTime) {
+      const curHH = String(today.getHours()).padStart(2, "0");
+      const curMM = String(today.getMinutes()).padStart(2, "0");
+      emitDateAndTime(dateStr, curHH, curMM);
+      setViewDate(today);
+    } else {
+      emitDateAndTime(dateStr);
+      setViewDate(today);
+      setIsOpen(false);
+    }
   };
 
   const isToday = (year, month, day) => {
@@ -177,6 +239,9 @@ const AdminDatePicker = ({
     );
   };
 
+  const resolvedPlaceholder =
+    placeholder === "dd-mm-yyyy" && includeTime ? "dd-mm-yyyy --:--" : placeholder;
+
   return (
     <div className={`relative w-full ${className}`} ref={containerRef}>
       {/* Top Box Input Button - Click to open/close */}
@@ -187,12 +252,12 @@ const AdminDatePicker = ({
           isOpen
             ? "border-blue-500 ring-2 ring-blue-500"
             : "border-slate-300 hover:border-slate-400"
-        }`}
+        } ${buttonClassName}`}
       >
-        <span className={value ? "text-slate-800 font-medium" : "text-slate-400"}>
-          {value ? formatDisplayDate(value) : placeholder}
+        <span className={`truncate ${datePart ? "text-slate-800 font-medium" : "text-slate-400"}`}>
+          {datePart ? formatDisplayDate() : resolvedPlaceholder}
         </span>
-        <div className="flex items-center gap-1.5 text-slate-400">
+        <div className="flex items-center gap-1.5 text-slate-400 shrink-0 ml-2">
           {value && (
             <span
               onClick={(e) => {
@@ -209,9 +274,20 @@ const AdminDatePicker = ({
         </div>
       </button>
 
-      {/* Custom Down Box - EXACT top box width with left-0 right-0 w-full */}
+      {/* Custom Down Box */}
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 w-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden p-3 font-poppins animate-in fade-in zoom-in-95 duration-100">
+        <div
+          ref={popupRef}
+          className={`absolute top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden p-3 font-poppins animate-in fade-in zoom-in-95 duration-100 box-border ${
+            popupAlign === "right"
+              ? "right-0 w-[260px] max-w-[calc(100vw-2rem)]"
+              : popupAlign === "left"
+              ? "left-0 w-[260px] max-w-[calc(100vw-2rem)]"
+              : popupAlign === "match"
+              ? "left-0 right-0 w-full max-w-full"
+              : "left-0 right-0 w-full min-w-[230px] max-w-[calc(100vw-2rem)]"
+          }`}
+        >
           {/* Calendar Header: Month & Year with Navigation Arrows */}
           <div className="flex items-center justify-between mb-2.5 px-1">
             <span className="text-xs font-bold text-slate-800">
@@ -273,7 +349,41 @@ const AdminDatePicker = ({
             })}
           </div>
 
-          {/* Bottom Footer Action Buttons: Clear and Today */}
+          {/* Compact Inline Time Picker (for datetime fields without widening popup) */}
+          {includeTime && (
+            <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-100 px-1">
+              <span className="text-[11px] font-semibold text-slate-600">Time</span>
+              <div className="flex items-center gap-1">
+                <select
+                  aria-label="Hour"
+                  value={selectedHour}
+                  onChange={(e) => handleTimeChange(e.target.value, selectedMinute)}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                >
+                  {HOUR_OPTIONS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs font-bold text-slate-500">:</span>
+                <select
+                  aria-label="Minute"
+                  value={selectedMinute}
+                  onChange={(e) => handleTimeChange(selectedHour, e.target.value)}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                >
+                  {MINUTE_OPTIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Footer Action Buttons: Clear, Today, and Done */}
           <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-slate-100 px-1 text-xs font-semibold">
             <button
               type="button"
@@ -282,13 +392,27 @@ const AdminDatePicker = ({
             >
               Clear
             </button>
-            <button
-              type="button"
-              onClick={handleToday}
-              className="text-blue-600 hover:text-blue-800 transition cursor-pointer"
-            >
-              Today
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleToday}
+                className="text-blue-600 hover:text-blue-800 transition cursor-pointer"
+              >
+                Today
+              </button>
+              {includeTime && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsOpen(false);
+                  }}
+                  className="rounded-md bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Done
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

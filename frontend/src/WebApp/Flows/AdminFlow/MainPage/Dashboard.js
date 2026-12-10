@@ -1,6 +1,6 @@
 // File: Dashboard.js
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   FaUsers,
   FaUserFriends,
@@ -8,6 +8,8 @@ import {
   FaRupeeSign,
   FaCalendarAlt,
   FaChevronDown,
+  FaChevronLeft,
+  FaChevronRight,
 } from "react-icons/fa";
 import DashboardCharts from "./Analytics/DashboardCharts";
 import InternshipTypeChart from "./Analytics/InternshipTypeChart";
@@ -143,6 +145,185 @@ const EMPTY_DATA = {
   monthlyRevenue: [],
 };
 
+// ─── MonthPicker ─────────────────────────────────────────────────────────────
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** "YYYY-MM" → "October, 2026" */
+const formatFullMonthLabel = (ym) => {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return "";
+  const [year, month] = ym.split("-");
+  return new Date(Number(year), Number(month) - 1, 1).toLocaleDateString(
+    "en-US",
+    { month: "long", year: "numeric" },
+  );
+};
+
+const MonthPicker = ({ value, min, max, onChange, onOpen, placeholder = "Select month" }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(() => {
+    if (value && /^\d{4}-\d{2}$/.test(value)) return Number(value.split("-")[0]);
+    return new Date().getFullYear();
+  });
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (value && /^\d{4}-\d{2}$/.test(value)) {
+      setViewYear(Number(value.split("-")[0]));
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
+  }, [isOpen]);
+
+  const now = new Date();
+  const currentYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  const isDisabledYM = (ym) => {
+    if (min && ym < min) return true;
+    if (max && ym > max) return true;
+    return false;
+  };
+
+  const handleToggle = () => {
+    const next = !isOpen;
+    if (next && onOpen) onOpen();
+    setIsOpen(next);
+  };
+
+  const handleSelectMonth = (monthIndex) => {
+    const ym = `${viewYear}-${String(monthIndex + 1).padStart(2, "0")}`;
+    if (isDisabledYM(ym)) return;
+    onChange(ym);
+    setIsOpen(false);
+  };
+
+  const handleThisMonth = () => {
+    if (isDisabledYM(currentYM)) return;
+    setViewYear(now.getFullYear());
+    onChange(currentYM);
+    setIsOpen(false);
+  };
+
+  const displayLabel = formatFullMonthLabel(value);
+
+  return (
+    <div className="relative w-full" ref={containerRef}>
+      <button
+        type="button"
+        onClick={handleToggle}
+        className={`w-full flex items-center justify-between border rounded-lg px-3 py-1.5 text-sm bg-white text-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-300 ${
+          isOpen ? "border-indigo-400 ring-2 ring-indigo-300" : "border-gray-200 hover:border-gray-300"
+        }`}
+      >
+        <span className={`truncate ${displayLabel ? "text-gray-700" : "text-gray-400"}`}>
+          {displayLabel || placeholder}
+        </span>
+        <FaCalendarAlt className="text-gray-500 text-xs shrink-0 ml-2" />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 right-0 top-full mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2.5 box-border">
+          <div className="flex items-center justify-between mb-2 px-1">
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => y - 1)}
+              className="w-6 h-6 rounded-md hover:bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors"
+              title="Previous year"
+            >
+              <FaChevronLeft size={10} />
+            </button>
+            <span className="text-xs font-semibold text-gray-800">{viewYear}</span>
+            <button
+              type="button"
+              onClick={() => setViewYear((y) => y + 1)}
+              className="w-6 h-6 rounded-md hover:bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors"
+              title="Next year"
+            >
+              <FaChevronRight size={10} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1">
+            {SHORT_MONTHS.map((label, idx) => {
+              const ym = `${viewYear}-${String(idx + 1).padStart(2, "0")}`;
+              const disabled = isDisabledYM(ym);
+              const selected = value === ym;
+              const isCurrent = currentYM === ym;
+
+              return (
+                <button
+                  key={ym}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => handleSelectMonth(idx)}
+                  className={`h-7 rounded-md text-xs transition-colors flex items-center justify-center ${
+                    disabled
+                      ? "text-gray-300 cursor-not-allowed"
+                      : selected
+                      ? "bg-indigo-600 text-white font-semibold"
+                      : isCurrent
+                      ? "border border-indigo-400 text-indigo-600 font-semibold hover:bg-indigo-50"
+                      : "text-gray-700 hover:bg-indigo-50 hover:text-indigo-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between pt-2 mt-2 border-t border-gray-100 px-1">
+            <button
+              type="button"
+              onClick={() => {
+                onChange("");
+                setIsOpen(false);
+              }}
+              className="text-xs font-medium text-gray-500 hover:text-gray-700"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              disabled={isDisabledYM(currentYM)}
+              onClick={handleThisMonth}
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              This month
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ─── DateRangeFilter ─────────────────────────────────────────────────────────
 
 const DateRangeFilter = ({
@@ -157,19 +338,24 @@ const DateRangeFilter = ({
   const isCustom = preset === "custom";
 
   const activeLabel = isCustom
-    ? `${formatMonthLabel(customStart)} – ${formatMonthLabel(customEnd)}`
+    ? customStart && customEnd
+      ? `${formatMonthLabel(customStart)} – ${formatMonthLabel(customEnd)}`
+      : "Select Custom Range"
     : (PRESETS.find((p) => p.key === preset)?.label ?? "Select Range");
 
   return (
-    <div className="relative inline-block">
+    <div className="relative w-full sm:w-64">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+        className="w-full flex items-center justify-between gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-300"
       >
-        <FaCalendarAlt className="text-indigo-500 text-xs" />
-        <span>{activeLabel}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <FaCalendarAlt className="text-indigo-500 text-xs shrink-0" />
+          <span className="truncate">{activeLabel}</span>
+        </div>
         <FaChevronDown
-          className={`text-gray-400 text-xs transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`text-gray-400 text-xs shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
@@ -178,8 +364,8 @@ const DateRangeFilter = ({
           {/* Backdrop */}
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
 
-          {/* Panel */}
-          <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 p-4">
+          {/* Panel - exact top box width */}
+          <div className="absolute left-0 right-0 top-full mt-2 w-full bg-white rounded-2xl shadow-xl border border-gray-100 z-50 p-4 box-border">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
               Quick Ranges
             </p>
@@ -208,24 +394,20 @@ const DateRangeFilter = ({
             <div className="flex flex-col gap-2">
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">From</label>
-                <input
-                  type="month"
+                <MonthPicker
                   value={customStart}
                   max={customEnd || undefined}
-                  onChange={(e) => onCustomChange("start", e.target.value)}
-                  onClick={() => onPresetChange("custom")}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 text-gray-700"
+                  onOpen={() => onPresetChange("custom")}
+                  onChange={(val) => onCustomChange("start", val)}
                 />
               </div>
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">To</label>
-                <input
-                  type="month"
+                <MonthPicker
                   value={customEnd}
                   min={customStart || undefined}
-                  onChange={(e) => onCustomChange("end", e.target.value)}
-                  onClick={() => onPresetChange("custom")}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 text-gray-700"
+                  onOpen={() => onPresetChange("custom")}
+                  onChange={(val) => onCustomChange("end", val)}
                 />
               </div>
               <button

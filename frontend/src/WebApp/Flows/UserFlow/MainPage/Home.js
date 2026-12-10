@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import ApplyCards from "./ApplyCards";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
 import axios from "../../../../api/axiosInstance";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Edutechexlogo from "../../../../assets/edutechex_logo_white (1).png";
 import JobCardItem from "./JobCardItem";
 
@@ -34,6 +34,8 @@ const Home = () => {
   // Keeping this as local state means Home is never unmounted → jobData stays
   // intact → scroll position can be restored cheaply.
   const [selectedJob, setSelectedJob] = useState(null);
+  const [autoOpenDoubtId, setAutoOpenDoubtId] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [jobData, setJobData] = useState([]);
   const [, setApplicationCount] = useState(0);
   const [showLimitPopup, setShowLimitPopup] = useState(false);
@@ -155,6 +157,33 @@ const Home = () => {
     fetchUserProfile();
   }, []);
 
+  // Handle ?openDoubt=<internshipId> deep links from doubt reply notifications
+  useEffect(() => {
+    const openDoubtId = searchParams.get("openDoubt");
+    if (!openDoubtId) return;
+
+    const openTarget = async () => {
+      let target = jobData.find((j) => String(j._id) === String(openDoubtId));
+      if (!target) {
+        try {
+          const { data } = await axios.get(`/api/interns/${openDoubtId}`);
+          target = data?.internship || data;
+        } catch (err) {
+          console.error("Failed to open doubt internship:", err);
+        }
+      }
+      if (target && target._id) {
+        setAutoOpenDoubtId(String(target._id));
+        setSelectedJob(target);
+      }
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("openDoubt");
+      setSearchParams(nextParams, { replace: true });
+    };
+
+    openTarget();
+  }, [searchParams, jobData, setSearchParams]);
+
   // IntersectionObserver for infinite scroll — only active when list is visible
   useEffect(() => {
     if (!loadMoreRef.current) return;
@@ -219,6 +248,7 @@ const Home = () => {
 
   const handleBack = () => {
     setSelectedJob(null);
+    setAutoOpenDoubtId(null);
 
     // jobData is still in state (Home never unmounted) so cards render
     // synchronously. requestAnimationFrame fires after paint — scroll is ready.
@@ -268,6 +298,7 @@ const Home = () => {
           job={selectedJob}
           onBack={handleBack}
           isPremium={isPremium}
+          initialOpenDoubt={Boolean(autoOpenDoubtId && String(selectedJob?._id) === String(autoOpenDoubtId))}
         />
       ) : (
         // ── List view ────────────────────────────────────────────────────

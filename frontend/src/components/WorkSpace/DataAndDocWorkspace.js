@@ -18,7 +18,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { toast } from "react-toastify";
-import { getStudentToken, syncStudentActivity } from "./activitySync";
+import { getLatestSnapshotNote, getStudentToken, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 
 const DEFAULT_CSV = `Month,Output_Units,Defect_Rate,Efficiency_Pct
 Jan,1200,2.4,88
@@ -54,7 +54,7 @@ const DataAndDocWorkspace = ({
   const [xAxisKey, setXAxisKey] = useState("");
   const [yAxisKey, setYAxisKey] = useState("");
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
-  const [versionNote, setVersionNote] = useState("");
+  const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
@@ -204,7 +204,6 @@ const DataAndDocWorkspace = ({
         headers: { Authorization: `Bearer ${token}` },
       } : {});
       setSubmissionState(res.data.submission);
-      setVersionNote("");
       toast.success("Snapshot saved!");
       onUpdated && onUpdated(res.data.submission);
     } catch (err) {
@@ -214,7 +213,13 @@ const DataAndDocWorkspace = ({
     }
   };
 
+  const pastDue = isAssignmentPastDue(assignment);
+
   const handleSubmit = async () => {
+    if (pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     if (isSandboxMode) {
       try {
         localStorage.setItem(`skillnaav_doc_submitted_${mode}`, String(content || ""));
@@ -285,11 +290,18 @@ const DataAndDocWorkspace = ({
           )}
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || pastDue}
             onClick={handleSubmit}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            title={pastDue ? "Submission deadline has passed" : ""}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? "Submitting..." : isSandboxMode ? "Submit (Assigned Only)" : "Submit Work"}
+            {submitting
+              ? "Submitting..."
+              : pastDue
+                ? "Deadline Passed"
+                : isSandboxMode
+                  ? "Submit (Assigned Only)"
+                  : "Submit Work"}
           </button>
         </div>
       </div>
@@ -303,7 +315,7 @@ const DataAndDocWorkspace = ({
 
       {mode === "markdown" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-6 rounded-xl border border-slate-700 bg-slate-950 overflow-hidden">
+          <div className="lg:col-span-6 flex flex-col rounded-xl border border-slate-700 bg-slate-950 overflow-hidden">
             <div className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs font-mono text-slate-300">
               report.md ({content.split(/\s+/).filter(Boolean).length} words)
             </div>
@@ -311,10 +323,10 @@ const DataAndDocWorkspace = ({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               rows={20}
-              className="w-full resize-y bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
+              className="textarea-reset w-full flex-1 min-h-[420px] resize-y border-0 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
             />
           </div>
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 prose prose-sm max-w-none max-h-[520px] overflow-y-auto">
+          <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 prose prose-sm max-w-none min-h-[420px] max-h-[540px] overflow-y-auto">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
           </div>
         </div>
@@ -338,7 +350,7 @@ const DataAndDocWorkspace = ({
           )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-5 rounded-xl border border-slate-700 bg-slate-950 overflow-hidden">
+            <div className="lg:col-span-5 flex flex-col rounded-xl border border-slate-700 bg-slate-950 overflow-hidden">
               <div className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs font-mono text-slate-300">
                 dataset.csv ({parsedDataset.rows.length} rows)
               </div>
@@ -346,7 +358,7 @@ const DataAndDocWorkspace = ({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 rows={15}
-                className="w-full resize-y bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
+                className="textarea-reset w-full flex-1 min-h-[340px] resize-y border-0 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
               />
             </div>
 

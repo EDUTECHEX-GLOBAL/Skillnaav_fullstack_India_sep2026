@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import axios from "../../api/axiosInstance";
 import ThreeDViewport from "./ThreeDViewport";
-import { syncStudentActivity } from "./activitySync";
+import { formatDueDateTime, getLatestSnapshotNote, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 import {
   DEFAULT_FEATURE_PRESETS,
   SAMPLE_TEMPLATES,
@@ -158,54 +158,85 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
     assignment?.toolType && assignment.toolType !== "builtin-cad"
       ? assignment.toolType
       : assignment?.workspaceMode || "builtin-cad";
+  const isBuiltinCadMode = resolvedInitialTool === "builtin-cad" || resolvedInitialTool === "hybrid";
   const [features, setFeatures] = useState(initialFeatures);
   const [selectedId, setSelectedId] = useState(initialFeatures[0]?.id || null);
   const [activeMode, setActiveMode] = useState(
     resolvedInitialTool !== "hybrid" ? resolvedInitialTool : "builtin-cad"
   );
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
-  const [versionNote, setVersionNote] = useState("");
+  const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
   const [externalStlFile, setExternalStlFile] = useState(null);
   const [externalStepFile, setExternalStepFile] = useState(null);
   const [externalNativeFile, setExternalNativeFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
+  const [embedCheck, setEmbedCheck] = useState({
+    status: "idle", // "idle" | "checking" | "embeddable" | "blocked"
+    hostname: "",
+    reason: "",
+  });
+  const [forceIframe, setForceIframe] = useState(false);
 
-  // Evaluate parametric feature tree into CSG mesh + live metrics
-  const { geometry, metrics } = useMemo(() => evaluateFeatureTree(features), [features]);
+  // Evaluate parametric feature tree into CSG mesh + live metrics ONLY when using built-in 3D CAD
+  const { geometry, metrics } = useMemo(() => {
+    if (activeMode !== "builtin-cad" && !isBuiltinCadMode) {
+      return { geometry: null, metrics: null };
+    }
+    return activeMode === "builtin-cad"
+      ? evaluateFeatureTree(features)
+      : { geometry: null, metrics: null };
+  }, [features, activeMode, isBuiltinCadMode]);
 
-  const latestCadRef = useRef({ features, metrics, activeMode });
+  const latestCadRef = useRef({ features, metrics, activeMode, studentNotes });
   useEffect(() => {
-    latestCadRef.current = { features, metrics, activeMode };
-  }, [features, metrics, activeMode]);
+    latestCadRef.current = { features, metrics, activeMode, studentNotes };
+  }, [features, metrics, activeMode, studentNotes]);
 
   useEffect(() => {
     if (!assignment?._id) return undefined;
+    const isCad = activeMode === "builtin-cad";
     syncStudentActivity(assignment._id, {
       action: `Opened ${activeMode} Workspace`,
       codeLanguage: activeMode,
-      sceneJson: { features: latestCadRef.current.features },
+      sceneJson: isCad
+        ? { features: latestCadRef.current.features }
+        : { mode: activeMode, externalToolUrl: assignment?.externalToolUrl || "" },
+      liveData: isCad
+        ? undefined
+        : {
+            mode: activeMode,
+            externalToolUrl: assignment?.externalToolUrl || "",
+            studentNotes: latestCadRef.current.studentNotes || "",
+          },
     });
     const timer = setInterval(() => {
       const cur = latestCadRef.current;
-      const summary = cur.metrics
+      const curIsCad = cur.activeMode === "builtin-cad";
+      const summary = curIsCad && cur.metrics
         ? `${cur.features.length} feature(s) · Vol ${cur.metrics.volumeMm3} mm³`
-        : `Working in ${cur.activeMode}`;
+        : `Working in ${assignment?.title || cur.activeMode}`;
       syncStudentActivity(assignment._id, {
         action: `Working in ${cur.activeMode}`,
         elapsedSeconds: 20,
-        sceneJson: cur.activeMode === "builtin-cad" ? { features: cur.features } : undefined,
+        sceneJson: curIsCad ? { features: cur.features } : { mode: cur.activeMode },
         workSummary: summary,
-        liveData: {
-          mode: cur.activeMode,
-          metrics: cur.metrics,
-          featureCount: cur.features.length,
-        },
+        liveData: curIsCad
+          ? {
+              mode: cur.activeMode,
+              metrics: cur.metrics,
+              featureCount: cur.features.length,
+            }
+          : {
+              mode: cur.activeMode,
+              externalToolUrl: assignment?.externalToolUrl || "",
+              studentNotes: cur.studentNotes || "",
+            },
       });
     }, 20000);
     return () => clearInterval(timer);
-  }, [assignment?._id, activeMode]);
+  }, [assignment?._id, assignment?.title, assignment?.externalToolUrl, activeMode]);
 
   useEffect(() => {
     return () => {
@@ -274,19 +305,28 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
 
   const buildSubmissionFormData = (isFinal = false) => {
     const fd = new FormData();
-    const scenePayload = {
-      schemaVersion: 1,
-      mode: activeMode,
-      features,
-    };
+    const isCad = activeMode === "builtin-cad";
+    const scenePayload = isCad
+      ? {
+          schemaVersion: 1,
+          mode: activeMode,
+          features,
+        }
+      : {
+          schemaVersion: 1,
+          mode: activeMode,
+          externalToolUrl: assignment?.externalToolUrl || "",
+        };
     fd.append("sceneJson", JSON.stringify(scenePayload));
-    fd.append("clientMetrics", JSON.stringify(metrics));
+    if (isCad && metrics) {
+      fd.append("clientMetrics", JSON.stringify(metrics));
+    }
     fd.append("studentNotes", studentNotes);
     fd.append("versionNote", versionNote || (isFinal ? "Final Submission" : "Workspace Save"));
 
     if (externalStlFile) {
       fd.append("stlFile", externalStlFile);
-    } else if (geometry) {
+    } else if (isCad && geometry) {
       const stlBlob = exportGeometryToStlBlob(geometry);
       if (stlBlob) {
         fd.append("stlFile", stlBlob, "model.stl");
@@ -317,7 +357,6 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
         headers: { Authorization: `Bearer ${token}` },
       } : {});
       setSubmissionState(res.data.submission);
-      setVersionNote("");
       toast.success(`Saved snapshot v${res.data.submission?.versions?.length || 1}`);
       onUpdated && onUpdated(res.data.submission);
     } catch (err) {
@@ -327,7 +366,13 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
     }
   };
 
+  const pastDue = isAssignmentPastDue(assignment);
+
   const handleSubmitFinal = async () => {
+    if (pastDue) {
+      toast.error("Submission deadline has passed. Work cannot be submitted after the due date.");
+      return;
+    }
     if (isSandboxMode) {
       try {
         toast.success("Practice CAD work verified and exported locally!");
@@ -376,6 +421,64 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
           ? assignment?.externalToolUrl || activeToolMeta?.embedUrl || ""
           : "";
 
+  const externalHostname = useMemo(() => {
+    try {
+      return externalIframeUrl ? new URL(externalIframeUrl).hostname : "";
+    } catch {
+      return "";
+    }
+  }, [externalIframeUrl]);
+
+  useEffect(() => {
+    setForceIframe(false);
+    if (activeMode === "builtin-cad" || !externalIframeUrl) {
+      setEmbedCheck({ status: "idle", hostname: "", reason: "" });
+      return undefined;
+    }
+
+    let cancelled = false;
+    setEmbedCheck({
+      status: "checking",
+      hostname: externalHostname,
+      reason: "",
+    });
+
+    axios
+      .get("/api/daily-work/check-embed", {
+        params: { url: externalIframeUrl },
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res.data || {};
+        if (data.embeddable === false) {
+          setEmbedCheck({
+            status: "blocked",
+            hostname: data.hostname || externalHostname,
+            reason: data.reason || "",
+          });
+        } else {
+          setEmbedCheck({
+            status: "embeddable",
+            hostname: data.hostname || externalHostname,
+            reason: "",
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEmbedCheck({
+            status: "embeddable",
+            hostname: externalHostname,
+            reason: "",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMode, externalIframeUrl, externalHostname]);
+
   return (
     <div className="space-y-4">
       {/* Top Studio Header */}
@@ -392,7 +495,7 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
           <p className="text-xs text-slate-500">
             {assignment?.category} · {assignment?.difficulty}
             {assignment?.dueDate
-              ? ` · Due ${new Date(assignment.dueDate).toLocaleString()}`
+              ? ` · Due ${formatDueDateTime(assignment.dueDate)}${pastDue ? " (Closed)" : ""}`
               : ""}
           </p>
         </div>
@@ -433,12 +536,24 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
 
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || pastDue}
             onClick={handleSubmitFinal}
-            title={isSandboxMode ? "Practice Sandbox: open a partner-assigned task to submit for grading" : ""}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            title={
+              pastDue
+                ? "Submission deadline has passed"
+                : isSandboxMode
+                  ? "Practice Sandbox: open a partner-assigned task to submit for grading"
+                  : ""
+            }
+            className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? "Submitting..." : isSandboxMode ? "Submit (Assigned Only)" : "Submit Assignment"}
+            {submitting
+              ? "Submitting..."
+              : pastDue
+                ? "Deadline Passed"
+                : isSandboxMode
+                  ? "Submit (Assigned Only)"
+                  : "Submit Assignment"}
           </button>
         </div>
       </div>
@@ -850,26 +965,111 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
         /* External Browser / WASM / Simulation Workspace */
         <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span>
+            <span className="min-w-0 break-all">
               Running {activeToolMeta?.name || "open-source workspace"}:{" "}
               <strong className="text-slate-900">{externalIframeUrl}</strong>
             </span>
-            <a
-              href={externalIframeUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-blue-600 font-semibold hover:underline"
-            >
-              Open in full tab ↗
-            </a>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              {embedCheck.status === "embeddable" && !forceIframe && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEmbedCheck((prev) => ({
+                      ...prev,
+                      status: "blocked",
+                      reason: prev.reason || "Blocked by site frame policy",
+                    }))
+                  }
+                  className="text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                >
+                  Not loading / refused to connect?
+                </button>
+              )}
+              <a
+                href={externalIframeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 font-semibold hover:underline"
+              >
+                Open in full tab ↗
+              </a>
+            </div>
           </div>
-          <iframe
-            title={activeToolMeta?.name || "EduTechEx Open-Source Workspace"}
-            src={externalIframeUrl}
-            className="h-[600px] w-full rounded-xl border border-slate-300 bg-slate-950"
-            allow="clipboard-read; clipboard-write; fullscreen"
-            allowFullScreen
-          />
+
+          {!externalIframeUrl ? (
+            <div className="flex h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+              <p className="text-sm font-semibold text-slate-800">No tool URL configured</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Ask your partner/instructor to provide a valid URL for this workspace task.
+              </p>
+            </div>
+          ) : embedCheck.status === "checking" ? (
+            <div className="flex h-[360px] flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+              <p className="mt-3 text-xs font-semibold text-slate-700">
+                Checking workspace compatibility for {embedCheck.hostname || "external tool"}...
+              </p>
+            </div>
+          ) : embedCheck.status === "blocked" && !forceIframe ? (
+            <div className="flex min-h-[380px] flex-col items-center justify-center rounded-xl border border-indigo-100 bg-gradient-to-br from-slate-50 via-white to-indigo-50/60 p-6 sm:p-8 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 shadow-sm">
+                <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
+                  />
+                </svg>
+              </div>
+              <span className="mt-4 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-0.5 text-[11px] font-semibold text-amber-800">
+                External Site Security Policy · Opens in Dedicated Tab
+              </span>
+              <h3 className="mt-3 text-base sm:text-lg font-bold text-slate-900">
+                {embedCheck.hostname || "This external tool"} cannot run inside an embedded frame
+              </h3>
+              <p className="mt-2 max-w-lg text-xs sm:text-sm leading-relaxed text-slate-600">
+                {embedCheck.reason
+                  ? `${embedCheck.reason}. `
+                  : "This external site restricts iframe embedding for browser security. "}
+                Launch the tool in a full browser tab to complete your work, then return here to attach notes or submit your assignment.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href={externalIframeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition"
+                >
+                  <span>Launch {assignment?.title || activeToolMeta?.shortLabel || "Tool"} in New Tab ↗</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(externalIframeUrl);
+                    toast.success("Tool URL copied to clipboard");
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer transition"
+                >
+                  Copy Tool URL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForceIframe(true)}
+                  className="rounded-xl border border-transparent px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                >
+                  Try inline frame anyway
+                </button>
+              </div>
+            </div>
+          ) : (
+            <iframe
+              title={activeToolMeta?.name || "EduTechEx Open-Source Workspace"}
+              src={externalIframeUrl}
+              className="h-[600px] w-full rounded-xl border border-slate-300 bg-slate-950"
+              allow="clipboard-read; clipboard-write; fullscreen"
+              allowFullScreen
+            />
+          )}
           {!isExternalSimTool && (
             <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
               <div>

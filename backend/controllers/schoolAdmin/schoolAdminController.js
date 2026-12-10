@@ -17,6 +17,32 @@ const { Readable } = require("stream");
 const csvParser = require("csv-parser");
 const { OAuth2Client } = require("google-auth-library");
 const client = new OAuth2Client(process.env.GOOGLE_SIGNUP_CLIENT_ID);
+const { validateEmailBackend } = require("../../utils/emailValidator");
+const { validateContactPhoneBackend } = require("../../utils/phoneValidator");
+const { validatePostalCodeBackend } = require("../../utils/postalCodeValidator");
+
+const validateContactPersonBackend = (name) => {
+  if (!name || typeof name !== "string" || !name.trim()) {
+    return "Contact name is required.";
+  }
+  const trimmed = name.trim();
+  if (/[0-9]/.test(trimmed)) {
+    return "Contact name cannot contain numbers.";
+  }
+  if (!/^[A-Za-z]/.test(trimmed)) {
+    return "Contact name must start with a letter.";
+  }
+  if (!/^[A-Za-z][A-Za-z\s'.-]*$/.test(trimmed)) {
+    return "Contact name can only contain letters, spaces, hyphens, periods, or apostrophes.";
+  }
+  if (trimmed.length < 2) {
+    return "Contact name must be at least 2 characters.";
+  }
+  if (trimmed.length > 60) {
+    return "Contact name cannot exceed 60 characters.";
+  }
+  return null;
+};
 
 const normalizeSchoolAdminPlanForClient = (plan) =>
   plan === "Premium Plan" ? "Premium Plus Plan" : plan || "Free Plan";
@@ -51,12 +77,56 @@ const registerSchoolAdmin = asyncHandler(async (req, res) => {
     ? req.file.location
     : req.body.verificationDoc;
 
-  const existingAdmin = await SchoolAdmin.findOne({ email });
-  const existingUser = await Userwebapp.findOne({ email });
-  const existingPartner = await Partnerwebapp.findOne({ email });
-  if (existingAdmin || existingUser || existingPartner) {
+  if (contactPerson !== undefined && String(contactPerson).trim()) {
+    const contactPersonErr = validateContactPersonBackend(String(contactPerson).trim());
+    if (contactPersonErr) {
+      res.status(400);
+      throw new Error(`Contact Person invalid: ${contactPersonErr}`);
+    }
+  }
+
+  if (contactEmail !== undefined && String(contactEmail).trim()) {
+    const contactEmailErr = validateEmailBackend(String(contactEmail).trim());
+    if (contactEmailErr) {
+      res.status(400);
+      throw new Error(`Contact Email invalid: ${contactEmailErr}`);
+    }
+  }
+
+  if (contactPhone !== undefined && String(contactPhone).trim()) {
+    const contactPhoneErr = validateContactPhoneBackend(
+      String(contactPhone).trim(),
+      country || "India"
+    );
+    if (contactPhoneErr) {
+      res.status(400);
+      throw new Error(`Contact Phone invalid: ${contactPhoneErr}`);
+    }
+  }
+
+  if (postalCode !== undefined && String(postalCode).trim()) {
+    const postalCodeErr = validatePostalCodeBackend(
+      String(postalCode).trim(),
+      country || "India"
+    );
+    if (postalCodeErr) {
+      res.status(400);
+      throw new Error(`Postal Code invalid: ${postalCodeErr}`);
+    }
+  }
+
+  const cleanEmail = email.trim();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const existingAdmin = await SchoolAdmin.findOne({ email: emailRegex });
+  const existingUser = await Userwebapp.findOne({ email: emailRegex });
+  const existingPartner = await Partnerwebapp.findOne({ email: emailRegex });
+  if (existingAdmin) {
     res.status(400);
-    throw new Error("Admin already registered.");
+    throw new Error("Email already registered.");
+  }
+  if (existingUser || existingPartner) {
+    res.status(400);
+    throw new Error("Email already registered with another account type.");
   }
 
   const admin = await SchoolAdmin.create({
@@ -265,6 +335,45 @@ const updateSchoolAdminProfile = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Admin not found");
   }
+  if (req.body.contactPerson !== undefined && String(req.body.contactPerson).trim()) {
+    const contactPersonErr = validateContactPersonBackend(String(req.body.contactPerson).trim());
+    if (contactPersonErr) {
+      res.status(400);
+      throw new Error(`Contact Person invalid: ${contactPersonErr}`);
+    }
+  }
+  if (req.body.contactEmail !== undefined && String(req.body.contactEmail).trim()) {
+    const contactEmailErr = validateEmailBackend(String(req.body.contactEmail).trim());
+    if (contactEmailErr) {
+      res.status(400);
+      throw new Error(`Contact Email invalid: ${contactEmailErr}`);
+    }
+  }
+  const effectiveCountry =
+    (req.body.country !== undefined
+      ? req.body.country
+      : admin.profile && admin.profile.country) || "India";
+
+  if (req.body.contactPhone !== undefined && String(req.body.contactPhone).trim()) {
+    const contactPhoneErr = validateContactPhoneBackend(
+      String(req.body.contactPhone).trim(),
+      effectiveCountry
+    );
+    if (contactPhoneErr) {
+      res.status(400);
+      throw new Error(`Contact Phone invalid: ${contactPhoneErr}`);
+    }
+  }
+  if (req.body.postalCode !== undefined && String(req.body.postalCode).trim()) {
+    const postalCodeErr = validatePostalCodeBackend(
+      String(req.body.postalCode).trim(),
+      effectiveCountry
+    );
+    if (postalCodeErr) {
+      res.status(400);
+      throw new Error(`Postal Code invalid: ${postalCodeErr}`);
+    }
+  }
   if (req.body.schoolName) admin.schoolName = req.body.schoolName;
   if (!admin.profile) admin.profile = {};
   const profileFields = [
@@ -307,6 +416,9 @@ const updateSchoolAdminProfile = asyncHandler(async (req, res) => {
   });
 });
 
+const escapeRegExp = (value = "") =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const uploadStudentsFromCSV = async (req, res) => {
   console.log("ðŸ“ [controller] req.file:", req.file);
   if (!req.file || !req.file.buffer) {
@@ -334,10 +446,14 @@ const uploadStudentsFromCSV = async (req, res) => {
           });
         }
 
-        const validRows = [];
+        const seenEmails = new Set();
+        const candidateRows = [];
+        const duplicateInCsvEmails = [];
+        let incompleteRows = 0;
+
         for (const row of rows) {
           const name = row["Full Name"]?.trim() || "";
-          const email = row["Email Address"]?.trim() || "";
+          const email = row["Email Address"]?.trim().toLowerCase() || "";
           const universityName = row["School Name"]?.trim() || "";
           const educationLevel = row["Grade"]?.trim() || "";
           const fieldOfStudy = row["Stream/Curriculum"]?.trim() || "";
@@ -352,19 +468,50 @@ const uploadStudentsFromCSV = async (req, res) => {
             !desiredField
           ) {
             console.warn("âš ï¸ Skipping incomplete row:", row);
+            incompleteRows++;
             continue;
           }
 
-          const exists = await Userwebapp.findOne({ email });
-          if (!exists) {
-            validRows.push({
-              name,
-              email,
-              universityName,
-              educationLevel,
-              fieldOfStudy,
-              desiredField,
-            });
+          if (seenEmails.has(email)) {
+            duplicateInCsvEmails.push(email);
+            continue;
+          }
+
+          seenEmails.add(email);
+          candidateRows.push({
+            name,
+            email,
+            universityName,
+            educationLevel,
+            fieldOfStudy,
+            desiredField,
+          });
+        }
+
+        const existingUsers =
+          candidateRows.length > 0
+            ? await Userwebapp.find({
+                email: {
+                  $in: candidateRows.map(
+                    (c) => new RegExp(`^${escapeRegExp(c.email)}$`, "i")
+                  ),
+                },
+              })
+                .select("email")
+                .lean()
+            : [];
+
+        const existingEmailSet = new Set(
+          existingUsers.map((u) => String(u.email || "").trim().toLowerCase())
+        );
+
+        const validRows = [];
+        const alreadyExistsEmails = [];
+        for (const candidate of candidateRows) {
+          if (existingEmailSet.has(candidate.email)) {
+            alreadyExistsEmails.push(candidate.email);
+          } else {
+            validRows.push(candidate);
           }
         }
 
@@ -401,7 +548,15 @@ const uploadStudentsFromCSV = async (req, res) => {
             school: schoolAdmin.schoolName,
           });
 
-          await student.save();
+          try {
+            await student.save();
+          } catch (saveErr) {
+            if (saveErr?.code === 11000) {
+              alreadyExistsEmails.push(studentData.email);
+              continue;
+            }
+            throw saveErr;
+          }
 
           createdStudents.push({
             name: student.name,
@@ -425,14 +580,17 @@ const uploadStudentsFromCSV = async (req, res) => {
           );
         }
 
-        await Promise.all(emailPromises);
+        if (emailPromises.length > 0) {
+          await Promise.allSettled(emailPromises);
+        }
 
-        // Deduct credits
-        schoolAdmin.creditsAvailable -= createdStudents.length;
-        // âœ… Track how many credits have been used in total
-        schoolAdmin.creditsUsed =
-          (schoolAdmin.creditsUsed || 0) + createdStudents.length;
-        await schoolAdmin.save();
+        // Deduct credits only for newly created students
+        if (createdStudents.length > 0) {
+          schoolAdmin.creditsAvailable -= createdStudents.length;
+          schoolAdmin.creditsUsed =
+            (schoolAdmin.creditsUsed || 0) + createdStudents.length;
+          await schoolAdmin.save();
+        }
 
         // Generate credentials CSV
         let fileUrl = null;
@@ -459,13 +617,27 @@ const uploadStudentsFromCSV = async (req, res) => {
           } catch (err) {
             console.error("⚠️ S3 Upload failed:", err.message || err);
           }
+        }
 
-          // Email admin with CSV
+        // Email admin with CSV
+        let adminEmailSent = false;
+        if (createdStudents.length > 0) {
+          const skipNotes = [];
+          if (duplicateInCsvEmails.length > 0) {
+            skipNotes.push(`${duplicateInCsvEmails.length} duplicate email(s) in CSV skipped`);
+          }
+          if (alreadyExistsEmails.length > 0) {
+            skipNotes.push(`${alreadyExistsEmails.length} already-registered student(s) skipped`);
+          }
+          const adminEmailHtml = `<p>Hello ${schoolAdmin.name || schoolAdmin.schoolName || "School Admin"},</p>
+            <p>Attached is the student credentials CSV for <strong>${createdStudents.length}</strong> newly created student${createdStudents.length !== 1 ? "s" : ""}.</p>
+            ${skipNotes.length > 0 ? `<p>Note: ${skipNotes.join("; ")}.</p>` : ""}`;
+
           try {
-            await notifyUser(
+            const emailResult = await notifyUser(
               schoolAdmin.email,
               "Student Credentials CSV – Edutechex",
-              `Attached is the student credentials CSV for ${createdStudents.length} newly created students.`,
+              adminEmailHtml,
               csvBuffer
                 ? [
                     {
@@ -476,6 +648,7 @@ const uploadStudentsFromCSV = async (req, res) => {
                   ]
                 : [],
             );
+            adminEmailSent = Boolean(emailResult);
           } catch (err) {
             console.error(
               "❌ Failed to send email to admin:",
@@ -484,29 +657,55 @@ const uploadStudentsFromCSV = async (req, res) => {
           }
         }
 
-        const skipped = rows.length - validRows.length;
-        let message = `${createdStudents.length} students created successfully.`;
+        const totalSkipped =
+          duplicateInCsvEmails.length + alreadyExistsEmails.length + incompleteRows;
+        const skipParts = [];
+        if (duplicateInCsvEmails.length > 0) {
+          skipParts.push(
+            `${duplicateInCsvEmails.length} duplicate email${duplicateInCsvEmails.length !== 1 ? "s" : ""} in CSV (${[...new Set(duplicateInCsvEmails)].join(", ")})`
+          );
+        }
+        if (alreadyExistsEmails.length > 0) {
+          skipParts.push(
+            `${alreadyExistsEmails.length} already registered (${alreadyExistsEmails.join(", ")})`
+          );
+        }
+        if (incompleteRows > 0) {
+          skipParts.push(`${incompleteRows} incomplete row${incompleteRows !== 1 ? "s" : ""}`);
+        }
+
+        let message = `${createdStudents.length} student${createdStudents.length !== 1 ? "s" : ""} created successfully.`;
         let statusIcon = "✅";
-        if (createdStudents.length === 0 && skipped > 0) {
-          message = `All ${skipped} students already exist. No new students created.`;
+        if (createdStudents.length === 0 && totalSkipped > 0) {
+          message = `No new students created. Skipped: ${skipParts.join("; ")}.`;
           statusIcon = "⚠️";
-        } else if (skipped > 0) {
-          message = `${createdStudents.length} students created successfully. ${skipped} students already exist and were skipped.`;
+        } else if (totalSkipped > 0) {
+          message = `${createdStudents.length} student${createdStudents.length !== 1 ? "s" : ""} created successfully. Skipped ${skipParts.join("; ")}.`;
+          statusIcon = "⚠️";
         }
 
         return res.status(200).json({
           message,
           statusIcon,
-          skipped,
+          total: rows.length,
+          skipped: totalSkipped,
+          duplicateInCsvEmails,
+          alreadyExistsEmails,
+          incompleteRows,
           generated: createdStudents.length,
+          creditsAvailable: schoolAdmin.creditsAvailable,
+          creditsUsed: schoolAdmin.creditsUsed,
+          adminEmailSent,
           fileUrl,
           students: createdStudents,
         });
       } catch (err) {
-        console.error("â Œ Server error during CSV upload:", err);
-        return res
-          .status(500)
-          .json({ message: "Server error during processing." });
+        console.error("Server error during CSV upload:", err);
+        const errorMsg =
+          err?.code === 11000
+            ? "Duplicate email found in CSV or already registered."
+            : err?.message || "Server error during processing.";
+        return res.status(500).json({ message: errorMsg });
       }
     })
     .on("error", (err) => {
@@ -1006,29 +1205,37 @@ const verifySchoolAdminResetOTP = asyncHandler(async (req, res) => {
   });
 });
 
-// âœ… Send OTP to email
+// ✅ Send OTP to email
 const sendSchoolAdminVerificationCode = asyncHandler(async (req, res) => {
   const { email } = req.body;
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const emailErr = validateEmailBackend(email);
+  if (emailErr) {
     res.status(400);
-    throw new Error("Invalid email address.");
+    throw new Error(emailErr);
   }
-  const existing = await SchoolAdmin.findOne({ email });
-  const existingUser = await Userwebapp.findOne({ email });
-  const existingPartner = await Partnerwebapp.findOne({ email });
-  if (existing || existingUser || existingPartner) {
+
+  const cleanEmail = email.trim().toLowerCase();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const existing = await SchoolAdmin.findOne({ email: emailRegex });
+  const existingUser = await Userwebapp.findOne({ email: emailRegex });
+  const existingPartner = await Partnerwebapp.findOne({ email: emailRegex });
+  if (existing) {
     res.status(400);
     throw new Error("Email already registered.");
+  }
+  if (existingUser || existingPartner) {
+    res.status(400);
+    throw new Error("Email already registered with another account type.");
   }
   const otp = generateOTP();
   const otpExpiration = Date.now() + 5 * 60 * 1000; // 5 minutes
   await SchoolAdminOTPVerification.findOneAndUpdate(
-    { email },
-    { otp, otpExpiration },
+    { email: cleanEmail },
+    { email: cleanEmail, otp, otpExpiration },
     { upsert: true, new: true },
   );
   await notifyUser(
-    email,
+    cleanEmail,
     "Edutechex School Admin OTP Verification",
     generateOtpEmailHtml(otp, "creating your Edutechex school admin account"),
   );
@@ -1038,12 +1245,18 @@ const sendSchoolAdminVerificationCode = asyncHandler(async (req, res) => {
 // Verify OTP
 const verifySchoolAdminOTP = asyncHandler(async (req, res) => {
   const { email, otp } = req.body;
-  const record = await SchoolAdminOTPVerification.findOne({ email });
-  if (!record || record.otp !== otp || Date.now() > record.otpExpiration) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanOtp = String(otp || "").trim();
+  if (!cleanEmail || !cleanOtp) {
+    res.status(400);
+    throw new Error("Email and OTP are required.");
+  }
+  const record = await SchoolAdminOTPVerification.findOne({ email: cleanEmail });
+  if (!record || record.otp !== cleanOtp || Date.now() > record.otpExpiration) {
     res.status(400);
     throw new Error("Invalid or expired OTP.");
   }
-  await SchoolAdminOTPVerification.deleteOne({ email });
+  await SchoolAdminOTPVerification.deleteOne({ email: cleanEmail });
   res.status(200).json({ success: true, message: "OTP verified" });
 });
 

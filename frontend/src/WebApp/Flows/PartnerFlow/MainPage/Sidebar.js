@@ -259,14 +259,20 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
       id: "logout",
       icon: faSignOutAlt,
       label: "Logout",
-      hoverBg: "hover:bg-teal-100",
+      isLogout: true,
+      hoverBg: "hover:bg-red-50",
     },
   ];
 
   const SidebarButton = ({ item }) => {
+    const isLogout = item.id === "logout" || item.isLogout;
     const isSelected = selectedTab === item.id;
-    const selectedColor = "bg-teal-100 text-teal-500";
-    const defaultColor = "text-gray-700 hover:bg-gray-100";
+    const selectedColor = isLogout
+      ? "bg-red-50 text-red-500"
+      : "bg-teal-100 text-teal-500";
+    const defaultColor = isLogout
+      ? "text-red-500 hover:bg-red-50"
+      : "text-gray-700 hover:bg-gray-100";
 
     return (
       <button
@@ -281,11 +287,23 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
         <FontAwesomeIcon
           icon={item.icon}
           className={`w-5 h-5 flex-shrink-0 text-base ${
-            isSelected ? "text-teal-500" : "text-gray-600"
+            isLogout
+              ? "text-red-500"
+              : isSelected
+              ? "text-teal-500"
+              : "text-gray-600"
           } ${isDesktopOpen ? "mr-3" : ""}`}
         />
         {isDesktopOpen && (
-          <span className={`text-sm text-left leading-tight break-words ${isSelected ? "text-teal-500" : "text-gray-700"}`}>
+          <span
+            className={`text-sm text-left leading-tight break-words ${
+              isLogout
+                ? "text-red-500"
+                : isSelected
+                ? "text-teal-500"
+                : "text-gray-700"
+            }`}
+          >
             {item.label}
           </span>
         )}
@@ -297,7 +315,7 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
     <>
       {isOpen && (
         <div
-          className="fixed top-[57px] sm:top-[81px] right-0 bottom-0 left-0 bg-black bg-opacity-50 z-40 md:hidden"
+          className="fixed top-[72px] right-0 bottom-0 left-0 bg-black bg-opacity-50 z-40 lg:hidden"
           onClick={onClose}
         />
       )}
@@ -332,15 +350,15 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
 
       <div
         className={`
-          fixed md:relative z-50 md:z-auto
-          top-[57px] sm:top-[81px] bottom-0 left-0 md:top-0 md:bottom-auto
+          fixed lg:relative z-50 lg:z-auto
+          top-[72px] bottom-0 left-0 lg:top-0 lg:bottom-auto
           bg-white shadow-lg font-poppins
           transition-all duration-300 ease-in-out
           flex flex-col overflow-hidden
           ${isOpen ? "translate-x-0" : "-translate-x-full"}
-          md:translate-x-0
+          lg:translate-x-0
           ${!isDesktopOpen ? "w-14" : "w-64"}
-          h-[calc(100dvh-57px)] sm:h-[calc(100dvh-81px)] md:h-full
+          h-[calc(100dvh-72px)] lg:h-full
         `}
       >
         <div className="w-full flex flex-col h-full min-h-0">
@@ -398,9 +416,6 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
                     <h3 className="text-teal-700 text-xs font-bold uppercase tracking-wider">
                       UPGRADE TO PREMIUM
                     </h3>
-                    <span className="text-[11px] font-bold text-teal-700">
-                      {partnerUsage.activeCount}/{partnerUsage.maxFree} Used
-                    </span>
                   </div>
 
                   <p className="text-xs font-medium text-teal-800 mt-1">
@@ -408,30 +423,6 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true }) => {
                       ? "Limit reached. Upgrade for unlimited posts."
                       : "Upgrade to post unlimited internships."}
                   </p>
-
-                  {/* Dynamic Progress Bar */}
-                  <div className="mt-2.5 w-full bg-teal-200/60 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        partnerUsage.activeCount >= partnerUsage.maxFree
-                          ? "bg-rose-500"
-                          : partnerUsage.activeCount > 0
-                            ? "bg-teal-600"
-                            : "bg-teal-300"
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.max(
-                            0,
-                            Math.round(
-                              (partnerUsage.activeCount / partnerUsage.maxFree) * 100
-                            )
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
 
                   <button
                     onClick={() => {

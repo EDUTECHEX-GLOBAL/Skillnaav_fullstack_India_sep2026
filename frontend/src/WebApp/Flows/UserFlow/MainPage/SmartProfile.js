@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import axios from "../../../../api/axiosInstance";
 import CVBuilder from "./CVBuilder";
 
@@ -134,7 +135,11 @@ const Ring = ({ score, profileImage }) => {
 };
 
 // ── Diff card ─────────────────────────────────────────────────────────────────
-const DiffCard = ({ diff, onApprove, onReject }) => {
+const DiffCard = ({ diff, onApprove, onReject, resolvingAction, bulkLoading }) => {
+  const isBusy = Boolean(resolvingAction || bulkLoading);
+  const isApproving = resolvingAction === "approve";
+  const isRejecting = resolvingAction === "reject";
+
   const renderVal = (val) => {
     if (!val && val !== 0) return <span className="text-gray-400 italic text-xs">Not set</span>;
     if (Array.isArray(val)) return (
@@ -171,13 +176,39 @@ const DiffCard = ({ diff, onApprove, onReject }) => {
           </div>
         </div>
         <div className="flex items-center gap-2 self-end sm:self-auto flex-shrink-0">
-          <button onClick={() => onApprove(diff._id)}
-            className="flex items-center gap-1 bg-green-500 hover:bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
-            <Ico d={ICONS.check} className="w-3.5 h-3.5" /> Accept
+          <button
+            type="button"
+            onClick={() => onApprove(diff._id)}
+            disabled={isBusy}
+            className="flex items-center gap-1.5 bg-green-500 hover:bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+          >
+            {isApproving ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Accepting...
+              </>
+            ) : (
+              <>
+                <Ico d={ICONS.check} className="w-3.5 h-3.5" /> Accept
+              </>
+            )}
           </button>
-          <button onClick={() => onReject(diff._id)}
-            className="flex items-center gap-1 bg-white hover:bg-red-50 border border-red-200 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
-            <Ico d={ICONS.x} className="w-3.5 h-3.5" /> Ignore
+          <button
+            type="button"
+            onClick={() => onReject(diff._id)}
+            disabled={isBusy}
+            className="flex items-center gap-1.5 bg-white hover:bg-red-50 border border-red-200 text-red-500 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
+          >
+            {isRejecting ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-red-500 border-t-transparent rounded-full animate-spin" />
+                Ignoring...
+              </>
+            ) : (
+              <>
+                <Ico d={ICONS.x} className="w-3.5 h-3.5" /> Ignore
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -212,6 +243,7 @@ const SmartProfile = () => {
   const [saving, setSaving] = useState(false);
   const [showCV, setShowCV] = useState(false);
   const [bulkLoading, setBulkLoading] = useState(null);
+  const [resolvingDiff, setResolvingDiff] = useState({});
   const [toast, setToast] = useState(null);
 
   const studentInfo = JSON.parse(localStorage.getItem("studentInfo") || "{}");
@@ -240,19 +272,37 @@ const SmartProfile = () => {
 
   // ── Approve single diff ───────────────────────────────────────────────────
   const approveDiff = async (diffId) => {
+    if (resolvingDiff[diffId] || bulkLoading) return;
+    setResolvingDiff(prev => ({ ...prev, [diffId]: "approve" }));
     try {
       await axios.patch(`/api/student-profile/${userId}/diffs/${diffId}`, { action: "approve" });
       setDiffs(prev => prev.filter(d => d._id !== diffId));
       await fetchProfile();
       showToast("Update applied to your profile!");
     } catch { showToast("Failed to apply update", "error"); }
+    finally {
+      setResolvingDiff(prev => {
+        const next = { ...prev };
+        delete next[diffId];
+        return next;
+      });
+    }
   };
 
   const rejectDiff = async (diffId) => {
+    if (resolvingDiff[diffId] || bulkLoading) return;
+    setResolvingDiff(prev => ({ ...prev, [diffId]: "reject" }));
     try {
       await axios.patch(`/api/student-profile/${userId}/diffs/${diffId}`, { action: "reject" });
       setDiffs(prev => prev.filter(d => d._id !== diffId));
     } catch { showToast("Failed", "error"); }
+    finally {
+      setResolvingDiff(prev => {
+        const next = { ...prev };
+        delete next[diffId];
+        return next;
+      });
+    }
   };
 
   const bulkResolve = async (action) => {
@@ -367,19 +417,48 @@ const SmartProfile = () => {
               </div>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => bulkResolve("reject")} disabled={!!bulkLoading}
-                className="text-xs border border-gray-200 bg-white text-gray-600 px-3 py-1.5 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50">
-                {bulkLoading === "reject" ? "..." : "Ignore All"}
+              <button
+                type="button"
+                onClick={() => bulkResolve("reject")}
+                disabled={!!bulkLoading}
+                className="flex items-center gap-1.5 text-xs border border-gray-200 bg-white text-gray-600 px-3 py-1.5 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-65 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {bulkLoading === "reject" ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-gray-500 border-t-transparent rounded-full animate-spin" />
+                    Ignoring...
+                  </>
+                ) : (
+                  "Ignore All"
+                )}
               </button>
-              <button onClick={() => bulkResolve("approve")} disabled={!!bulkLoading}
-                className="text-xs bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded-lg font-medium disabled:opacity-50">
-                {bulkLoading === "approve" ? "Applying..." : "Accept All"}
+              <button
+                type="button"
+                onClick={() => bulkResolve("approve")}
+                disabled={!!bulkLoading}
+                className="flex items-center gap-1.5 text-xs bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded-lg font-medium disabled:opacity-65 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {bulkLoading === "approve" ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Applying...
+                  </>
+                ) : (
+                  "Accept All"
+                )}
               </button>
             </div>
           </div>
           <div className="p-5 space-y-3">
             {diffs.map(diff => (
-              <DiffCard key={diff._id} diff={diff} onApprove={approveDiff} onReject={rejectDiff} />
+              <DiffCard
+                key={diff._id}
+                diff={diff}
+                onApprove={approveDiff}
+                onReject={rejectDiff}
+                resolvingAction={resolvingDiff[diff._id]}
+                bulkLoading={bulkLoading}
+              />
             ))}
           </div>
         </Card>
@@ -567,15 +646,145 @@ const SmartProfile = () => {
   );
 };
 
+// ─── Custom Proficiency Dropdown (keeps menu width & alignment locked to trigger) ─
+const ProficiencySelect = ({ value, onChange, options, inputClassName }) => {
+  const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState({ left: 0, width: 0, top: 0, bottom: 0, openUp: false });
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const updateMenuPosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 180 && rect.top > spaceBelow;
+    setMenuPos({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+      width: rect.width,
+      top: rect.bottom + 4,
+      bottom: window.innerHeight - rect.top + 4,
+      openUp,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+
+    const handleOutside = (e) => {
+      if (
+        triggerRef.current?.contains(e.target) ||
+        menuRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const handleScrollOrResize = () => setOpen(false);
+
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+    };
+  }, [open, updateMenuPosition]);
+
+  const toggleOpen = () => {
+    if (!open) updateMenuPosition();
+    setOpen((prev) => !prev);
+  };
+
+  return (
+    <div className="relative w-full">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={toggleOpen}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`${inputClassName} flex items-center justify-between bg-white text-left text-gray-800 cursor-pointer`}
+      >
+        <span className="truncate">{value || "Intermediate"}</span>
+        <svg
+          className={`w-4 h-4 text-gray-500 flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+        </svg>
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              left: menuPos.left,
+              width: menuPos.width,
+              ...(menuPos.openUp ? { bottom: menuPos.bottom } : { top: menuPos.top }),
+              zIndex: 9999,
+            }}
+            className="bg-white border border-gray-200 rounded-lg shadow-xl overflow-hidden py-1 font-poppins"
+          >
+            {options.map((opt) => {
+              const selected = opt === value;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(opt);
+                    setOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2 text-sm transition-colors cursor-pointer ${
+                    selected
+                      ? "bg-blue-50 text-blue-700 font-medium"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};
+
 // ─── Edit Modal ───────────────────────────────────────────────────────────────
 const EditModal = ({ modal, onSave, onClose, saving }) => {
-  const [form, setForm] = useState(modal.data);
+  const [form, setForm] = useState(() =>
+    modal.type === "projects" && Array.isArray(modal.data)
+      ? modal.data.map(item => ({
+          ...item,
+          techStackInput: Array.isArray(item.techStack) ? item.techStack.join(", ") : "",
+        }))
+      : modal.data
+  );
   const ic = "w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300";
   const lc = "block text-xs font-semibold text-gray-500 mb-1";
 
   const templates = {
     experience: { title:"", company:"", location:"", startDate:"", endDate:"", current:false, description:"" },
-    projects:   { name:"", description:"", techStack:[], link:"" },
+    projects:   { name:"", description:"", techStack:[], techStackInput:"", link:"" },
     certifications: { name:"", issuer:"", issueDate:"", expiryDate:"", credentialUrl:"" },
     languages:  { language:"", proficiency:"Intermediate" },
   };
@@ -587,6 +796,19 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
     languages:      ["language","proficiency"],
   };
 
+  const singularTypeLabels = {
+    experience: "Experience",
+    projects: "Project",
+    certifications: "Certification",
+    languages: "Language",
+  };
+
+  const formatFieldLabel = (key) =>
+    key
+      .replace(/([A-Z])/g, " $1")
+      .replace(/^./, (s) => s.toUpperCase())
+      .replace(/\bUrl\b/g, "URL");
+
   const addItem = () => setForm(prev => [...(Array.isArray(prev) ? prev : []), { ...templates[modal.type] }]);
   const removeItem = i => setForm(prev => prev.filter((_, idx) => idx !== i));
   const updateItem = (i, key, val) => setForm(prev => {
@@ -594,6 +816,25 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
     next[i] = { ...next[i], [key]: val };
     return next;
   });
+
+  const handleSave = () => {
+    if (modal.type === "projects" && Array.isArray(form)) {
+      const cleaned = form.map(({ techStackInput, ...rest }) => {
+        const rawText = techStackInput !== undefined
+          ? techStackInput
+          : Array.isArray(rest.techStack)
+          ? rest.techStack.join(", ")
+          : "";
+        return {
+          ...rest,
+          techStack: rawText.split(",").map(s => s.trim()).filter(Boolean),
+        };
+      });
+      onSave(modal.type, cleaned);
+      return;
+    }
+    onSave(modal.type, form);
+  };
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
@@ -625,19 +866,21 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
                     className="absolute top-3 right-3 text-gray-300 hover:text-red-400">
                     <Ico d={ICONS.trash} className="w-4 h-4" />
                   </button>
-                  {(fieldDefs[modal.type] || []).map(key => (
+                  {(fieldDefs[modal.type] || []).map(key => {
+                    const fieldLabel = formatFieldLabel(key);
+                    return (
                     <div key={key}>
-                      <label className={lc}>{key.replace(/([A-Z])/g," ₹1").replace(/^./,s=>s.toUpperCase())}</label>
+                      <label className={lc}>{fieldLabel}</label>
                       {key === "description" ? (
                         <textarea className={`${ic} min-h-[60px] resize-none`}
                           value={item[key]||""} onChange={e => updateItem(i,key,e.target.value)} />
                       ) : key === "proficiency" ? (
-                        <select className={ic} value={item[key]||"Intermediate"}
-                          onChange={e => updateItem(i,key,e.target.value)}>
-                          {["Beginner","Intermediate","Advanced","Native"].map(o=>(
-                            <option key={o} value={o}>{o}</option>
-                          ))}
-                        </select>
+                        <ProficiencySelect
+                          value={item[key] || "Intermediate"}
+                          onChange={(val) => updateItem(i, key, val)}
+                          options={["Beginner", "Intermediate", "Advanced", "Native"]}
+                          inputClassName={ic}
+                        />
                       ) : key === "current" ? (
                         <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
                           <input type="checkbox" checked={item[key]||false}
@@ -647,17 +890,18 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
                         </label>
                       ) : (
                         <input className={ic} value={item[key]||""}
-                          onChange={e => updateItem(i,key,e.target.value)} placeholder={key} />
+                          onChange={e => updateItem(i,key,e.target.value)} placeholder={fieldLabel} />
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   {/* Tech stack for projects */}
                   {modal.type === "projects" && (
                     <div>
                       <label className={lc}>Tech Stack (comma-separated)</label>
                       <input className={ic}
-                        value={(item.techStack||[]).join(", ")}
-                        onChange={e => updateItem(i,"techStack", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))}
+                        value={item.techStackInput !== undefined ? item.techStackInput : (item.techStack || []).join(", ")}
+                        onChange={e => updateItem(i, "techStackInput", e.target.value)}
                         placeholder="React, Node.js, MongoDB" />
                     </div>
                   )}
@@ -665,7 +909,7 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
               ))}
               <button onClick={addItem}
                 className="w-full flex items-center justify-center gap-2 border-2 border-dashed border-gray-200 hover:border-blue-300 rounded-xl py-3 text-gray-400 hover:text-blue-500 transition-colors text-sm font-medium">
-                <Ico d={ICONS.plus} className="w-4 h-4" /> Add {modal.type.slice(0,-1)}
+                <Ico d={ICONS.plus} className="w-4 h-4" /> Add {singularTypeLabels[modal.type] || modal.type}
               </button>
             </>
           )}
@@ -676,7 +920,7 @@ const EditModal = ({ modal, onSave, onClose, saving }) => {
             className="flex-1 border border-gray-200 text-gray-600 rounded-xl py-2.5 text-sm font-medium hover:bg-gray-50">
             Cancel
           </button>
-          <button onClick={() => onSave(modal.type, form)} disabled={saving}
+          <button onClick={handleSave} disabled={saving}
             className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl py-2.5 text-sm font-semibold disabled:opacity-60">
             {saving ? "Saving..." : "Save Changes"}
           </button>

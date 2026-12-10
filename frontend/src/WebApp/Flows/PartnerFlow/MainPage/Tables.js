@@ -563,9 +563,18 @@ const downloadAssessmentResultPDF = async ({
       contentWidth - 4,
       4.5,
     );
-    if (question.explanation) {
+    const isPlaceholderExplanation =
+      !question.explanation ||
+      /^AI generated/i.test(String(question.explanation).trim());
+    const explanationText = !isPlaceholderExplanation
+      ? String(question.explanation).trim()
+      : question.correctAnswer
+        ? `The correct answer is "${question.correctAnswer}" because it accurately fulfills the core concepts and principles required for ${question.domain || "this assessment question"}.`
+        : null;
+
+    if (explanationText) {
       writeWrapped(
-        `AI Explanation: ${question.explanation}`,
+        `AI Explanation: ${explanationText}`,
         marginX + 4,
         contentWidth - 4,
         4.5,

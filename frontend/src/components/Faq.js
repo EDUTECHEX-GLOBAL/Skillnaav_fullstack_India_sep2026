@@ -13,10 +13,19 @@ const Faq = ({ className = "" }) => {
     edutechexData?.faq?.[0]?.faqheading || staticFaqData.faqheading;
   const faqsubheading =
     edutechexData?.faq?.[0]?.faqsubheading || staticFaqData.faqsubheading;
-  const faqcard =
+  const rawFaqCards =
     edutechexData?.faqcard?.length > 0
       ? edutechexData.faqcard
       : staticFaqData.faqcard;
+  const fallbackFeeAnswer =
+    staticFaqData.faqcard.find((f) => /fee to use the platform/i.test(f.faq))
+      ?.answer || "";
+  const faqcard = rawFaqCards.map((item) =>
+    /our platform is free for students to (use|explore)/i.test(item.answer || "") &&
+    fallbackFeeAnswer
+      ? { ...item, answer: fallbackFeeAnswer }
+      : item,
+  );
 
   return (
     <div

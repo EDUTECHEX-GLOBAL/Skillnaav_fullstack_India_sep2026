@@ -19,6 +19,7 @@ import DataAndDocWorkspace from "./DataAndDocWorkspace";
 import Scripted3DWorkspace from "./Scripted3DWorkspace";
 import RegexAndJsonWorkspace from "./RegexAndJsonWorkspace";
 import ThreeDViewport from "./ThreeDViewport";
+import { formatDueDateTime, isAssignmentPastDue } from "./activitySync";
 import {
   WORK_SPACE_SECTORS,
   getToolsForSector,
@@ -204,9 +205,9 @@ const StudentWorkSpace = () => {
   }
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5">
+    <div className="p-1 sm:p-4 lg:p-6 space-y-4 sm:space-y-5 w-full min-w-0">
       {/* Sleek Hero Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#4c1d95] px-6 py-5 text-white shadow-md">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#4c1d95] px-4 py-4 sm:px-6 sm:py-5 text-white shadow-md">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-purple-100 border border-white/15 mb-2">
             EduTechEx Work Space · Interactive Labs &amp; Compilers
@@ -260,8 +261,8 @@ const StudentWorkSpace = () => {
               <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
-                <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900 group-hover:text-indigo-950 transition-colors whitespace-nowrap">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                <h2 className="text-sm sm:text-base lg:text-lg font-bold text-slate-900 group-hover:text-indigo-950 transition-colors leading-snug">
                   <span className="hidden sm:inline">Partner-Assigned Tasks</span>
                   <span className="sm:hidden">Partner Tasks</span>
                 </h2>
@@ -269,7 +270,7 @@ const StudentWorkSpace = () => {
                   {assignments.length} {assignments.length === 1 ? "Task" : "Tasks"}
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-tight truncate sm:overflow-visible sm:whitespace-normal">
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-tight sm:whitespace-normal">
                 <span className="hidden sm:inline">
                   {isTasksOpen
                     ? "Click to collapse task boxes."
@@ -285,7 +286,7 @@ const StudentWorkSpace = () => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-2 sm:ml-3">
-            <span className="text-xs font-semibold text-indigo-600 hidden sm:inline">
+            <span className="text-xs font-semibold text-indigo-600 hidden lg:inline whitespace-nowrap">
               {isTasksOpen ? "Close Tasks" : "Open Tasks"}
             </span>
             <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-slate-200 bg-white shadow-2xs group-hover:border-indigo-300 transition">
@@ -389,19 +390,28 @@ const StudentWorkSpace = () => {
                         )}
 
                         {/* Structured 3-Column Metadata Grid */}
-                        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/90 border border-slate-200/90 p-2 sm:p-2.5 text-center text-xs shadow-xs">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-1.5 rounded-xl bg-white/90 border border-slate-200/90 p-2.5 text-center text-xs shadow-xs">
                           <div className="min-w-0">
                             <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Instructor</span>
                             <span className="font-bold text-slate-800 truncate block mt-0.5 text-xs sm:text-sm">{a.createdBy?.name || "Partner"}</span>
                           </div>
-                          <div className="border-x border-slate-200/70 min-w-0 px-1">
+                          <div className="border-l sm:border-x border-slate-200/70 min-w-0 pl-2 sm:px-1">
                             <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Difficulty</span>
                             <span className="font-bold text-indigo-600 block mt-0.5 text-xs sm:text-sm">{a.difficulty || "Beginner"}</span>
                           </div>
-                          <div className="min-w-0">
+                          <div className="col-span-2 sm:col-span-1 border-t sm:border-t-0 border-slate-200/70 pt-1.5 sm:pt-0 min-w-0">
                             <span className="block text-[9px] uppercase font-semibold text-slate-400 tracking-wider">Due Date</span>
-                            <span className="font-medium text-slate-700 truncate block mt-0.5 text-xs sm:text-sm">
-                              {a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "No deadline"}
+                            <span
+                              className={`block mt-0.5 text-[11px] sm:text-xs leading-tight ${
+                                isAssignmentPastDue(a)
+                                  ? "font-semibold text-rose-600"
+                                  : "font-medium text-slate-700"
+                              }`}
+                              title={a.dueDate ? formatDueDateTime(a.dueDate) : "No deadline"}
+                            >
+                              {a.dueDate
+                                ? `${formatDueDateTime(a.dueDate)}${isAssignmentPastDue(a) ? " (Closed)" : ""}`
+                                : "No deadline"}
                             </span>
                           </div>
                         </div>

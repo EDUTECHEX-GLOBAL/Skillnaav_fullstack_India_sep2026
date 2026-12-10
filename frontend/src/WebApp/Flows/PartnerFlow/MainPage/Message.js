@@ -77,7 +77,7 @@ const ChatInterface = () => {
   // ── Input ──
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [isTyping, setIsTyping] = useState(false);
+  const isTyping = false;
   const [pendingFiles, setPendingFiles] = useState([]);
 
   // ── Screen size ──
@@ -260,23 +260,28 @@ const ChatInterface = () => {
   // ─────────────────────────────────────────────────────────
   // Handlers
   // ─────────────────────────────────────────────────────────
-  const handleInternshipClick = useCallback((id, title, extra = {}) => {
-    setSelected({
-      id,
-      title,
-      company: extra.companyName || "",
-      imgUrl: extra.imgUrl || "",
-      intType: extra.internshipType || "",
-      intMode: extra.internshipMode || "",
-      location: extra.location || "",
-    });
-    msgDispatch({ type: "RESET" });
-    isMsgInitialRef.current = true;
-    setShowDetailPanel(false);
-    setSelectedInternship(null);
-    setPendingFiles([]);
-    setShowChat(true);
-  }, []);
+  const handleInternshipClick = useCallback(
+    (id, title, extra = {}) => {
+      const found = internships.find((i) => String(i._id || i.id) === String(id));
+      setSelected({
+        id,
+        title,
+        company: extra.companyName || found?.companyName || found?.company || "",
+        imgUrl: extra.imgUrl || found?.imgUrl || found?.image || "",
+        intType: extra.internshipType || found?.internshipType || found?.intType || "",
+        intMode: extra.internshipMode || found?.internshipMode || found?.intMode || "",
+        location: extra.location || found?.location || "",
+        compensationDetails: extra.compensationDetails || found?.compensationDetails || null,
+      });
+      msgDispatch({ type: "RESET" });
+      isMsgInitialRef.current = true;
+      setShowDetailPanel(false);
+      setSelectedInternship(null);
+      setPendingFiles([]);
+      setShowChat(true);
+    },
+    [internships],
+  );
 
   const openInternshipFromNotification = useCallback(
     async (internshipId) => {
@@ -306,6 +311,7 @@ const ChatInterface = () => {
           internshipType: target.internshipType || target.intType || "",
           internshipMode: target.internshipMode || target.intMode || "",
           location: target.location || "",
+          compensationDetails: target.compensationDetails || null,
         },
       );
 

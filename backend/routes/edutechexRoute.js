@@ -93,6 +93,16 @@ const PROJECTIONS = {
   footer:          { contactdetails: 1, email: 1, usefullinksheader: 1, usefullink1: 1, usefullink2: 1, usefullink3: 1, usefullink4: 1, stayinformedheader: 1, stayinformedsubtext: 1, subscribetext: 1, copyrighttext: 1, copyrightsubtext: 1 },
 };
 
+const UPDATED_PLATFORM_FEE_FAQ_ANSWER =
+  "You can start with our Free plan (₹0) to explore internships with limited applications. For expanded limits, AI resume and mock interview tools, and mentorship, optional paid subscription plans (Premium Basic and Premium Plus) and custom Institutional (B2B) plans are available. Any internship program fee is shown upfront with no hidden charges.";
+
+const sanitizeFaqCards = (cards = []) =>
+  (cards || []).map((card) =>
+    /our platform is free for students to (use|explore)/i.test(card.answer || "")
+      ? { ...card, answer: UPDATED_PLATFORM_FEE_FAQ_ANSWER }
+      : card
+  );
+
 // ─── GET /get-edutechex-data ──────────────────────────────────────────────────
 router.get(
   "/get-edutechex-data",
@@ -118,6 +128,9 @@ router.get(
           }
           return { ...card, plantypesubhead: subhead };
         });
+      }
+      if (Array.isArray(cached.faqcard)) {
+        cached.faqcard = sanitizeFaqCards(cached.faqcard);
       }
       // ETag check — return 304 if client already has this version
       if (req.headers["if-none-match"] === cachedTag) {
@@ -185,7 +198,7 @@ router.get(
         pricing,
         pricingcard: sanitizedPricingCard,
         faq,
-        faqcard,
+        faqcard: sanitizeFaqCards(faqcard),
         footer,
       };
 

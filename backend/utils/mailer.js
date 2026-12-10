@@ -1,5 +1,19 @@
 const axios = require("axios");
 const fs = require("fs");
+const path = require("path");
+const nodemailer = require("nodemailer");
+
+const EDUTECHEX_LOGO_URL =
+  "https://img.mailinblue.com/11399089/images/rnb/original/6ae1af262bd3da336905052f.png";
+const EDUTECHEX_LOGO_CID = "edutechex_logo@edutechex.com";
+
+const resolveLogoPath = () => {
+  const candidates = [
+    path.resolve(__dirname, "../../frontend/src/assets/edutechex_logo-250w.png"),
+    path.resolve(process.cwd(), "frontend/src/assets/edutechex_logo-250w.png"),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+};
 
 const sendEmailViaBrevo = async (mailOptions) => {
   let senderEmail =
@@ -103,8 +117,72 @@ const sendEmailViaBrevo = async (mailOptions) => {
   }
 };
 
+const sendEmailViaSmtpWithCidLogo = async (mailOptions, logoPath) => {
+  const smtpUser = process.env.BREVO_SMTP_LOGIN;
+  const smtpPass = process.env.BREVO_SMTP_KEY;
+  if (!smtpUser || !smtpPass) {
+    throw new Error("Brevo SMTP credentials not configured");
+  }
+
+  const smtpTransporter = nodemailer.createTransport({
+    host: process.env.BREVO_SMTP_HOST || "smtp-relay.brevo.com",
+    port: Number(process.env.BREVO_SMTP_PORT || 2525),
+    secure: false,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+    connectionTimeout: 6000,
+    greetingTimeout: 6000,
+    socketTimeout: 10000,
+  });
+
+  const sender =
+    mailOptions.from ||
+    `"Edutechex Support" <${process.env.EMAIL_FROM || process.env.EMAIL_USER || smtpUser}>`;
+
+  const inlineLogoAttachment = {
+    filename: "edutechex-logo.png",
+    path: logoPath,
+    cid: EDUTECHEX_LOGO_CID,
+    contentType: "image/png",
+    contentDisposition: "inline",
+  };
+
+  const smtpOptions = {
+    ...mailOptions,
+    from: sender,
+    html: mailOptions.html.split(EDUTECHEX_LOGO_URL).join(`cid:${EDUTECHEX_LOGO_CID}`),
+    attachments: [...(mailOptions.attachments || []), inlineLogoAttachment],
+    headers: {
+      "List-Unsubscribe":
+        "<mailto:unsubscribe@edutechex.com?subject=unsubscribe>, <https://edutechex.com/unsubscribe>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      ...(mailOptions.headers || {}),
+    },
+  };
+
+  return await smtpTransporter.sendMail(smtpOptions);
+};
+
 const transporter = {
   sendMail: async (mailOptions) => {
+    const logoPath = resolveLogoPath();
+    const usesHostedLogo =
+      typeof mailOptions?.html === "string" &&
+      mailOptions.html.includes(EDUTECHEX_LOGO_URL);
+
+    if (usesHostedLogo && logoPath && process.env.BREVO_SMTP_LOGIN && process.env.BREVO_SMTP_KEY) {
+      try {
+        return await sendEmailViaSmtpWithCidLogo(mailOptions, logoPath);
+      } catch (smtpErr) {
+        console.warn(
+          "⚠️ SMTP inline-logo delivery failed, falling back to Brevo HTTP API:",
+          smtpErr.message,
+        );
+      }
+    }
+
     return await sendEmailViaBrevo(mailOptions);
   },
   verify: async () => {

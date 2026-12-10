@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from '../../../../api/axiosInstance';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -34,6 +34,29 @@ export default function AttendanceDashboard({
     const [reissuingCerts, setReissuingCerts] = useState(false);
     const [reissueResult, setReissueResult] = useState(null);
     const [selectedBatch, setSelectedBatch] = useState(0);
+    const [mobileTab, setMobileTab] = useState('sessions');
+    const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
+    const statusDropdownRef = useRef(null);
+
+    useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (statusDropdownRef.current && !statusDropdownRef.current.contains(e.target)) {
+                setStatusDropdownOpen(false);
+            }
+        };
+        if (statusDropdownOpen) {
+            document.addEventListener('mousedown', handleClickOutside);
+        }
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+        };
+    }, [statusDropdownOpen]);
+
+    useEffect(() => {
+        if (!overrideModal.open) {
+            setStatusDropdownOpen(false);
+        }
+    }, [overrideModal.open]);
 
     const fetchDashboard = useCallback(async (showLoading = true) => {
         if (!isOpen || !internshipId || !partnerId) return;
@@ -130,12 +153,22 @@ export default function AttendanceDashboard({
 
     const handleUpdateSettings = async (e) => {
         e.preventDefault();
+        const pct = Number(settingsModal.minAttendancePercent);
+        if (settingsModal.minAttendancePercent === '' || !Number.isFinite(pct) || pct < 1 || pct > 100) {
+            showAlert('Minimum attendance percentage must be between 1% and 100%.', 'error');
+            return;
+        }
+        const dur = Number(settingsModal.onlineMinDurationMins);
+        if (settingsModal.onlineMinDurationMins === '' || !Number.isFinite(dur) || dur < 0 || dur > 720) {
+            showAlert('Online session minimum duration must be between 0 and 720 minutes.', 'error');
+            return;
+        }
         try {
             await axios.patch('/api/attendance/settings', {
                 internshipId,
                 partnerId,
-                minAttendancePercent: settingsModal.minAttendancePercent,
-                onlineMinDurationMins: settingsModal.onlineMinDurationMins,
+                minAttendancePercent: pct,
+                onlineMinDurationMins: dur,
                 trackingEnabled: settingsModal.trackingEnabled
             }, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
             setSettingsModal({ ...settingsModal, open: false });
@@ -269,7 +302,9 @@ export default function AttendanceDashboard({
                                 return (
                                     <tr
                                         key={idx}
-                                        onClick={() => setSelectedTimetableDate(slot.date)}
+                                        onClick={() => {
+                                            setSelectedTimetableDate(slot.date);
+                                        }}
                                         className={`cursor-pointer transition-colors ${isSelected
                                                 ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-300'
                                                 : 'hover:bg-gray-50'
@@ -425,10 +460,10 @@ export default function AttendanceDashboard({
 
         return (
             <div className="bg-white border border-gray-200 rounded-xl shadow-sm flex flex-col h-full overflow-hidden">
-                <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center shrink-0">
+                <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center shrink-0 flex-wrap gap-2">
                     <div>
-                        <h3 className="text-lg font-bold text-gray-800">Student Attendance</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">Live Updates • {checkedInCount} / {studentsList.length} students checked in</p>
+                        <h3 className="text-base sm:text-lg font-bold text-gray-800">Student Attendance</h3>
+                        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Live Updates • {checkedInCount} / {studentsList.length} students checked in</p>
                     </div>
                     {!dashboardData?.isScheduleClosed && (
                         <button
@@ -436,23 +471,23 @@ export default function AttendanceDashboard({
                                 const studentsInit = studentsList.map(s => ({ studentId: s.studentId, isPresent: s.sessionRec?.isPresent || false, name: s.name, email: s.email }));
                                 setMarkOfflineModal({ open: true, timetableDate: selectedTimetableDate.split('T')[0], students: studentsInit });
                             }}
-                            className="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-50 transition shadow-sm"
+                            className="px-3 sm:px-4 py-1.5 sm:py-2 bg-white border border-gray-300 text-gray-700 text-xs sm:text-sm font-semibold rounded-lg hover:bg-gray-50 transition shadow-sm whitespace-nowrap shrink-0 flex items-center"
                         >
-                            <FontAwesomeIcon icon={faCalendarCheck} className="mr-2" />
-                            Mark Offline
+                            <FontAwesomeIcon icon={faCalendarCheck} className="mr-1.5 sm:mr-2" />
+                            <span>Mark Offline</span>
                         </button>
                     )}
                 </div>
 
-                <div className="flex-1 overflow-y-auto">
+                <div className="flex-1 overflow-x-auto overflow-y-auto">
                     <table className="w-full text-left border-collapse">
                         <thead className="bg-white sticky top-0 shadow-sm z-10">
                             <tr className="border-b border-gray-200 text-xs uppercase tracking-wider text-gray-500 font-semibold">
-                                <th className="px-6 py-3">Student</th>
-                                <th className="px-6 py-3">Email</th>
-                                <th className="px-6 py-3 text-center">Status</th>
-                                <th className="px-6 py-3 text-center">Certificate</th>
-                                <th className="px-6 py-3 text-right">Action</th>
+                                <th className="px-3 sm:px-6 py-3 whitespace-nowrap">Student</th>
+                                <th className="px-3 sm:px-6 py-3 whitespace-nowrap">Email</th>
+                                <th className="px-3 sm:px-6 py-3 text-center whitespace-nowrap">Status</th>
+                                <th className="px-3 sm:px-6 py-3 text-center whitespace-nowrap">Certificate</th>
+                                <th className="px-3 sm:px-6 py-3 text-right whitespace-nowrap">Action</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
@@ -462,48 +497,48 @@ export default function AttendanceDashboard({
 
                                 return (
                                     <tr key={student.studentId} className="hover:bg-gray-50/50">
-                                        <td className="px-6 py-4 cursor-pointer hover:bg-gray-100" onClick={() => setStudentSummaryModal({ open: true, student })}>
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 cursor-pointer hover:bg-gray-100 whitespace-nowrap" onClick={() => setStudentSummaryModal({ open: true, student })}>
                                             <p className="font-semibold text-indigo-600 text-sm hover:underline">{student.name}</p>
                                         </td>
-                                        <td className="px-6 py-4">
-                                            <p className="text-sm text-gray-500">{student.email}</p>
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap">
+                                            <p className="text-xs sm:text-sm text-gray-500">{student.email}</p>
                                         </td>
-                                        <td className="px-6 py-4 text-center">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-center whitespace-nowrap">
                                             {isPres ? (
-                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 whitespace-nowrap">
                                                     <FontAwesomeIcon icon={faCheckCircle} className="mr-1.5" /> Present
                                                 </span>
                                             ) : isPres === false ? (
-                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
+                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 whitespace-nowrap">
                                                     <FontAwesomeIcon icon={faTimesCircle} className="mr-1.5" /> Absent
                                                 </span>
                                             ) : (
-                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 whitespace-nowrap">
                                                     <FontAwesomeIcon icon={faClock} className="mr-1.5" /> Pending
                                                 </span>
                                             )}
                                             {isResolved === 'override' && <div className="text-[10px] text-indigo-600 mt-1 font-semibold uppercase tracking-wide">Overridden</div>}
                                         </td>
-                                        <td className="px-6 py-4 text-center">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-center whitespace-nowrap">
                                             {student.certificateIssued ? (
                                                 <a
                                                     href={student.certificatePdfUrl}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition"
+                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition whitespace-nowrap"
                                                     title={`Issued on ${student.certificateIssuedAt ? new Date(student.certificateIssuedAt).toLocaleDateString() : ''}`}
                                                 >
                                                     <FontAwesomeIcon icon={faCheckCircle} className="text-emerald-600" />
                                                     Issued
                                                 </a>
                                             ) : (
-                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-500">
+                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-500 whitespace-nowrap">
                                                     <FontAwesomeIcon icon={faClock} className="text-gray-400" />
                                                     Not Released
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4 text-right">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-right whitespace-nowrap">
                                             {!dashboardData?.isScheduleClosed && (
                                                 <button
                                                     onClick={() => setOverrideModal({
@@ -542,37 +577,37 @@ export default function AttendanceDashboard({
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-gray-50 rounded-2xl shadow-2xl w-full max-w-7xl relative p-6 h-[90vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+            <div className="bg-gray-50 rounded-2xl shadow-2xl w-full max-w-7xl relative p-3 sm:p-6 h-[94vh] sm:h-[90vh] flex flex-col overflow-hidden">
                 <button
                     onClick={onClose}
-                    className="absolute top-5 right-5 w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 text-gray-600 rounded-full transition-colors z-10"
+                    className="absolute top-3 right-3 sm:top-5 sm:right-5 w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 text-gray-600 rounded-full transition-colors z-10"
                 >
                     &times;
                 </button>
 
-                <div className="flex justify-between items-start mb-6 border-b border-gray-200 pb-4 shrink-0 pr-10 gap-6 flex-wrap">
-                    <div>
-                        <h2 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                            <FontAwesomeIcon icon={faUserCheck} className="text-indigo-600" />
-                            Attendance Tracker
+                <div className="flex justify-between items-start mb-3 sm:mb-6 border-b border-gray-200 pb-3 sm:pb-4 shrink-0 pr-8 sm:pr-10 gap-3 sm:gap-6 flex-wrap">
+                    <div className="min-w-0">
+                        <h2 className="text-lg sm:text-2xl font-bold text-gray-900 flex items-center gap-2 sm:gap-3">
+                            <FontAwesomeIcon icon={faUserCheck} className="text-indigo-600 shrink-0" />
+                            <span className="truncate">Attendance Tracker</span>
                         </h2>
-                        <p className="text-gray-500 mt-1 font-medium">{internshipTitle}</p>
+                        <p className="text-xs sm:text-sm text-gray-500 mt-0.5 sm:mt-1 font-medium truncate">{internshipTitle}</p>
                     </div>
 
-                    <div className="flex items-center gap-4 flex-wrap">
+                    <div className="flex items-center gap-3 sm:gap-4 flex-wrap w-full sm:w-auto">
                         {/* Core stats pill */}
-                        <div className="flex items-center gap-4 text-sm bg-white px-4 py-2 rounded-xl shadow-sm border border-gray-100">
+                        <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-4 text-xs sm:text-sm bg-white px-3 sm:px-4 py-2 rounded-xl shadow-sm border border-gray-100 w-full sm:w-auto">
                             <div className="flex flex-col">
-                                <span className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Min Required</span>
+                                <span className="text-gray-500 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Min Required</span>
                                 <span className="font-bold text-gray-800">{dashboardData?.minAttendancePercent || 80}%</span>
                             </div>
-                            <div className="w-px h-8 bg-gray-200"></div>
+                            <div className="w-px h-7 sm:h-8 bg-gray-200"></div>
                             <div className="flex flex-col">
-                                <span className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Total Sessions</span>
+                                <span className="text-gray-500 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Total Sessions</span>
                                 <span className="font-bold text-gray-800">{dashboardData?.totalSessions || 0}</span>
                             </div>
-                            <div className="w-px h-8 bg-gray-200"></div>
+                            <div className="w-px h-7 sm:h-8 bg-gray-200"></div>
                             {!dashboardData?.isScheduleClosed ? (
                                 <button
                                     onClick={() => setSettingsModal({
@@ -581,12 +616,12 @@ export default function AttendanceDashboard({
                                         onlineMinDurationMins: dashboardData?.onlineMinDurationMins || 0,
                                         trackingEnabled: dashboardData?.trackingEnabled ?? true
                                     })}
-                                    className="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-2 p-2 hover:bg-indigo-50 rounded-lg transition"
+                                    className="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1.5 sm:gap-2 px-2 py-1.5 hover:bg-indigo-50 rounded-lg transition whitespace-nowrap"
                                 >
                                     <FontAwesomeIcon icon={faCog} /> Settings
                                 </button>
                             ) : (
-                                <span className="text-amber-700 font-semibold flex items-center gap-2 p-2 text-sm">
+                                <span className="text-amber-700 font-semibold flex items-center gap-1.5 px-2 py-1.5 text-xs sm:text-sm whitespace-nowrap">
                                     🔒 Schedule Closed
                                 </span>
                             )}
@@ -640,14 +675,14 @@ export default function AttendanceDashboard({
                         )}
                     </div>
                     {studentSummaryModal.open && studentSummaryModal.student && (
-                        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm">
-                            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6 max-h-[85vh] flex flex-col">
-                                <div className="flex justify-between items-start border-b pb-4 shrink-0">
-                                    <div>
-                                        <h3 className="text-xl font-bold text-gray-900">{studentSummaryModal.student.name}</h3>
-                                        <p className="text-sm text-gray-500">{studentSummaryModal.student.email}</p>
+                        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-3 sm:p-4 backdrop-blur-sm">
+                            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-4 sm:p-6 max-h-[85vh] flex flex-col">
+                                <div className="flex flex-col sm:flex-row justify-between items-start border-b pb-4 shrink-0 gap-3">
+                                    <div className="min-w-0">
+                                        <h3 className="text-lg sm:text-xl font-bold text-gray-900 truncate">{studentSummaryModal.student.name}</h3>
+                                        <p className="text-xs sm:text-sm text-gray-500 break-all">{studentSummaryModal.student.email}</p>
                                     </div>
-                                    <div className="flex flex-col items-end">
+                                    <div className="flex flex-col items-start sm:items-end shrink-0">
                                         <div className="flex gap-2 mb-2">
                                             {studentSummaryModal.student.certificateIssued ? (
                                                 <a
@@ -745,15 +780,41 @@ export default function AttendanceDashboard({
                 )}
 
                 {!loading && dashboardData && (
-                    <div className="flex gap-6 flex-1 overflow-hidden">
+                    <div className="flex flex-col lg:flex-row gap-3 sm:gap-5 flex-1 overflow-hidden min-h-0">
+                        {/* Mobile & Tablet segmented toggle */}
+                        <div className="flex lg:hidden w-full bg-gray-200 p-1 rounded-xl shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setMobileTab('sessions')}
+                                className={`flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${
+                                    mobileTab === 'sessions'
+                                        ? 'bg-white text-indigo-600 shadow-sm'
+                                        : 'text-gray-600 hover:text-gray-900'
+                                }`}
+                            >
+                                Sessions
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMobileTab('students')}
+                                className={`flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${
+                                    mobileTab === 'students'
+                                        ? 'bg-white text-indigo-600 shadow-sm'
+                                        : 'text-gray-600 hover:text-gray-900'
+                                }`}
+                            >
+                                Student Attendance
+                            </button>
+                        </div>
+
                         {/* LEFT PANEL */}
-                        <div className="w-1/3 flex flex-col overflow-hidden">
-                            <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3 px-1">Sessions</h3>
+                        <div className={`w-full lg:w-1/3 flex flex-col overflow-hidden min-h-0 ${mobileTab === 'sessions' ? 'flex flex-1' : 'hidden lg:flex'}`}>
+                            <h3 className="text-xs sm:text-sm font-bold text-gray-500 uppercase tracking-wider mb-2 sm:mb-3 px-1">Sessions</h3>
                             {renderLeftPanel()}
                         </div>
 
                         {/* RIGHT PANEL */}
-                        <div className="w-2/3 flex flex-col overflow-hidden">
+                        <div className={`w-full lg:w-2/3 flex flex-col overflow-hidden min-h-0 ${mobileTab === 'students' ? 'flex flex-1' : 'hidden lg:flex'}`}>
                             {renderRightPanel()}
                         </div>
                     </div>
@@ -831,16 +892,63 @@ export default function AttendanceDashboard({
                             )}
                         </div>
                         <form onSubmit={handleOverrideSubmit}>
-                            <div className="mb-4">
+                            <div className="mb-4 relative" ref={statusDropdownRef}>
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                                <select
-                                    value={overrideModal.isPresent ? 'true' : 'false'}
-                                    onChange={(e) => setOverrideModal({ ...overrideModal, isPresent: e.target.value === 'true' })}
-                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+
+                                {/* Top Box */}
+                                <button
+                                    type="button"
+                                    onClick={() => setStatusDropdownOpen((prev) => !prev)}
+                                    className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-gray-800 border rounded-lg outline-none bg-white transition cursor-pointer ${
+                                        statusDropdownOpen
+                                            ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+                                            : 'border-gray-300 hover:border-gray-400'
+                                    }`}
                                 >
-                                    <option value="true">Present</option>
-                                    <option value="false">Absent</option>
-                                </select>
+                                    <span>{overrideModal.isPresent ? 'Present' : 'Absent'}</span>
+                                    <svg
+                                        className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${
+                                            statusDropdownOpen ? 'transform rotate-180 text-indigo-600' : ''
+                                        }`}
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke="currentColor"
+                                    >
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+
+                                {/* Down Box — Exact top box width, strictly bounded inside modal */}
+                                {statusDropdownOpen && (
+                                    <div className="absolute top-full left-0 right-0 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-50 overflow-hidden py-1">
+                                        {[
+                                            { label: 'Present', value: true },
+                                            { label: 'Absent', value: false },
+                                        ].map((opt) => {
+                                            const isSelected = overrideModal.isPresent === opt.value;
+                                            return (
+                                                <button
+                                                    key={opt.label}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setOverrideModal({ ...overrideModal, isPresent: opt.value });
+                                                        setStatusDropdownOpen(false);
+                                                    }}
+                                                    className={`w-full text-left px-3 py-2 text-sm transition-colors flex items-center justify-between cursor-pointer ${
+                                                        isSelected
+                                                            ? 'bg-indigo-600 text-white font-semibold'
+                                                            : 'text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 font-medium'
+                                                    }`}
+                                                >
+                                                    <span>{opt.label}</span>
+                                                    {isSelected && (
+                                                        <span className="text-xs font-bold">✓</span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
                             </div>
                             <div className="mb-5">
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Reason (Optional)</label>
@@ -853,7 +961,7 @@ export default function AttendanceDashboard({
                                 />
                             </div>
                             <div className="flex justify-end gap-3">
-                                <button type="button" onClick={() => setOverrideModal({ open: false, studentId: null, timetableDate: null, isPresent: true, reason: '' })} className="px-4 py-2 text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+                                <button type="button" onClick={() => { setStatusDropdownOpen(false); setOverrideModal({ open: false, studentId: null, timetableDate: null, isPresent: true, reason: '' }); }} className="px-4 py-2 text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
                                 <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium">Confirm</button>
                             </div>
                         </form>
@@ -867,23 +975,48 @@ export default function AttendanceDashboard({
                         <h3 className="text-lg font-bold mb-4 text-gray-900 border-b pb-2">Attendance Settings</h3>
                         <form onSubmit={handleUpdateSettings}>
                             <div className="mb-4">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Min Attendance % Required</label>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Min Attendance % Required (1 - 100%)</label>
                                 <input
-                                    type="number" min="1" max="100" required
+                                    type="number" min="1" max="100" step="1" required
                                     value={settingsModal.minAttendancePercent}
-                                    onChange={(e) => setSettingsModal({ ...settingsModal, minAttendancePercent: Number(e.target.value) })}
+                                    onKeyDown={(e) => {
+                                        if (['e', 'E', '+', '-', '.'].includes(e.key)) e.preventDefault();
+                                    }}
+                                    onChange={(e) => {
+                                        const raw = e.target.value.replace(/\D/g, '');
+                                        if (raw === '') {
+                                            setSettingsModal({ ...settingsModal, minAttendancePercent: '' });
+                                        } else {
+                                            const val = Math.min(100, Math.max(0, Number(raw)));
+                                            setSettingsModal({ ...settingsModal, minAttendancePercent: val });
+                                        }
+                                    }}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
                                 />
+                                {(settingsModal.minAttendancePercent === '' || Number(settingsModal.minAttendancePercent) < 1) && (
+                                    <p className="text-xs text-red-500 mt-1 font-medium">Enter a value between 1 and 100%.</p>
+                                )}
                             </div>
                             <div className="mb-4">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Online Session Min Duration (mins)</label>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Online Session Min Duration (0 - 720 mins)</label>
                                 <input
-                                    type="number" min="0" required
+                                    type="number" min="0" max="720" step="1" required
                                     value={settingsModal.onlineMinDurationMins}
-                                    onChange={(e) => setSettingsModal({ ...settingsModal, onlineMinDurationMins: Number(e.target.value) })}
+                                    onKeyDown={(e) => {
+                                        if (['e', 'E', '+', '-', '.'].includes(e.key)) e.preventDefault();
+                                    }}
+                                    onChange={(e) => {
+                                        const raw = e.target.value.replace(/\D/g, '');
+                                        if (raw === '') {
+                                            setSettingsModal({ ...settingsModal, onlineMinDurationMins: '' });
+                                        } else {
+                                            const val = Math.min(720, Math.max(0, Number(raw)));
+                                            setSettingsModal({ ...settingsModal, onlineMinDurationMins: val });
+                                        }
+                                    }}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
                                 />
-                                <p className="text-xs text-gray-500 mt-1">0 = any join counts.</p>
+                                <p className="text-xs text-gray-500 mt-1">0 = any join counts (max 720 mins).</p>
                             </div>
                             <div className="flex items-center gap-2 mb-6">
                                 <input

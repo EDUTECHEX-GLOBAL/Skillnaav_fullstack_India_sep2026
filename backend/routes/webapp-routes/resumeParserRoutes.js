@@ -7,6 +7,7 @@ const Userwebapp = require("../../models/webapp-models/userModel");
 const Resume = require("../../models/webapp-models/resumeModel");
 const StudentProfile = require("../../models/webapp-models/SudentProfileModel"); // keep your existing filename
 const Notification = require("../../models/webapp-models/NotificationModel");
+const { mergeAndDedupePendingDiffs } = require("../../utils/profileDiffHelper");
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -248,30 +249,34 @@ router.post("/parse-from-url", async (req, res) => {
       }
     }
 
-    // ── Dedup against already-pending diffs ───────────────────────────────
-    const existingKeys = (profile.pendingDiffs || [])
-      .filter(d => d.status === "pending")
-      .map(d => `${d.field}::${JSON.stringify(d.suggestedValue)}`);
-
-    const newDiffs = diffs.filter(d => {
-      const key = `${d.field}::${JSON.stringify(d.suggestedValue)}`;
-      return !existingKeys.includes(key);
-    });
+    // ── Merge & dedup against already-pending diffs by category/entity ─────
+    const {
+      allDiffs,
+      changed,
+      newItemsAddedCount,
+    } = mergeAndDedupePendingDiffs(
+      profile.pendingDiffs || [],
+      diffs,
+      user,
+      profile
+    );
 
     // ── Save diffs + notification ─────────────────────────────────────────
-    if (newDiffs.length > 0) {
+    if (changed) {
       await StudentProfile.findOneAndUpdate(
         { userId },
-        { $push: { pendingDiffs: { $each: newDiffs } } },
+        { $set: { pendingDiffs: allDiffs } },
         { upsert: true }
       );
+    }
 
+    if (newItemsAddedCount > 0) {
       // Create in-app notification
       try {
         await Notification.create({
           studentId: userId,
           title: "Profile Updates Found",
-          message: `We found ${newDiffs.length} suggestion${newDiffs.length > 1 ? "s" : ""} from your resume. Review them in your Career Portfolio.`,
+          message: `We found ${newItemsAddedCount} suggestion${newItemsAddedCount > 1 ? "s" : ""} from your resume. Review them in your Career Portfolio.`,
           type: "recommendation",
           link: "/user-main-page?openTab=profile",
         });
@@ -280,7 +285,7 @@ router.post("/parse-from-url", async (req, res) => {
         console.error("Notification create failed:", notifErr.message);
       }
 
-      console.log(`✅ ${newDiffs.length} diffs saved for userId: ${userId}`);
+      console.log(`✅ ${newItemsAddedCount} new/updated diffs saved for userId: ${userId}`);
     } else {
       console.log("ℹ️ No new diffs to add (all already pending or matched)");
     }
@@ -295,7 +300,7 @@ router.post("/parse-from-url", async (req, res) => {
     return res.json({
       message: "Resume parsed successfully",
       diffsGenerated: diffs.length,
-      newDiffsAdded: newDiffs.length,
+      newDiffsAdded: newItemsAddedCount,
     });
 
   } catch (err) {

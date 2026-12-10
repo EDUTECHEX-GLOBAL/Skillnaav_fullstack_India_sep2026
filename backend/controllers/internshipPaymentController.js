@@ -52,6 +52,17 @@ const createRazorpayOrder = async (req, res) => {
       return res.status(400).json({ error: 'This offer is not eligible for payment' });
     }
 
+    const existingCompleted = await Payment.findOne({ offerId, studentId, status: 'COMPLETED' });
+    if (existingCompleted) {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true,
+        paymentId: existingCompleted._id,
+        amount: existingCompleted.amount,
+        currency: existingCompleted.currency,
+      });
+    }
+
     const amount = Number(internship.compensationDetails?.amount);
     const currency = String(internship.compensationDetails?.currency || 'INR').toUpperCase();
     if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) {
@@ -148,71 +159,72 @@ const verifyRazorpayPayment = async (req, res) => {
       return res.status(404).json({ error: 'Payment record not found after verification' });
     }
 
-    // ─── Fetch student + internship info for email & invoice ───────────────
-    let studentDoc = null;
-    let internshipDoc = null;
-    try {
-      studentDoc    = await Student.findById(payment.studentId).select('name email');
-      internshipDoc = await Internship.findById(payment.internshipId).select('jobTitle companyName startDate');
-    } catch (lookupErr) {
-      console.warn('⚠️ Could not fetch student/internship for invoice:', lookupErr.message);
-    }
-
-    // ─── Generate PDF Invoice (non-fatal) ──────────────────────────────────
-    let invoiceId  = null;
-    let invoiceUrl = null;
-    if (studentDoc && internshipDoc) {
-      try {
-        const invoiceResult = await generateAndUploadInvoice({
-          userName:          studentDoc.name || 'Student',
-          userEmail:         studentDoc.email,
-          planType:          internshipDoc.jobTitle || 'Paid Internship',
-          amount:            payment.amount,
-          transactionId:     razorpay_payment_id,
-          orderId:           razorpay_order_id,
-          date:              new Date(),
-          description:       `${internshipDoc.jobTitle} at ${internshipDoc.companyName}`,
-          descriptionDetail: `Paid internship fee — Internship ID: ${payment.internshipId}`,
-        });
-        invoiceId  = invoiceResult.invoiceId;
-        invoiceUrl = invoiceResult.pdfUrl;
-
-        // Save invoice fields back to the payment record
-        await Payment.findByIdAndUpdate(payment._id, { invoiceId, invoiceUrl });
-      } catch (invErr) {
-        console.error('⚠️ Failed to generate internship invoice:', invErr.message);
-      }
-    }
-
-    // ─── Send confirmation email to student (non-fatal) ───────────────────
-    if (studentDoc && internshipDoc) {
-      try {
-        await sendInternshipPaymentConfirmationEmail({
-          email:           studentDoc.email,
-          name:            studentDoc.name || 'Student',
-          internshipTitle: internshipDoc.jobTitle || 'Internship',
-          companyName:     internshipDoc.companyName || 'Company',
-          amount:          payment.amount,
-          currency:        payment.currency || 'INR',
-          razorpayPaymentId: razorpay_payment_id,
-          razorpayOrderId:   razorpay_order_id,
-          startDate:       internshipDoc.startDate,
-          offerId:         payment.offerId?.toString() || '',
-          invoiceUrl,
-        });
-      } catch (emailErr) {
-        console.error('⚠️ Failed to send internship payment email:', emailErr.message);
-      }
-    }
-
+    // ─── Respond immediately so the frontend updates without waiting for PDF/email ───
     res.status(200).json({
       success: true,
       paymentId: payment._id,
+      payment,
       razorpayPaymentId: razorpay_payment_id,
       status: 'COMPLETED',
       amount: payment.amount,
       currency: payment.currency,
     });
+
+    // ─── Generate PDF Invoice & Send Email asynchronously in background ────
+    (async () => {
+      let studentDoc = null;
+      let internshipDoc = null;
+      try {
+        [studentDoc, internshipDoc] = await Promise.all([
+          Student.findById(payment.studentId).select('name email'),
+          Internship.findById(payment.internshipId).select('jobTitle companyName startDate'),
+        ]);
+      } catch (lookupErr) {
+        console.warn('⚠️ Could not fetch student/internship for invoice:', lookupErr.message);
+      }
+
+      let invoiceId = null;
+      let invoiceUrl = null;
+      if (studentDoc && internshipDoc) {
+        try {
+          const invoiceResult = await generateAndUploadInvoice({
+            userName:          studentDoc.name || 'Student',
+            userEmail:         studentDoc.email,
+            planType:          internshipDoc.jobTitle || 'Paid Internship',
+            amount:            payment.amount,
+            transactionId:     razorpay_payment_id,
+            orderId:           razorpay_order_id,
+            date:              new Date(),
+            description:       `${internshipDoc.jobTitle} at ${internshipDoc.companyName}`,
+            descriptionDetail: `Paid internship fee — Internship ID: ${payment.internshipId}`,
+          });
+          invoiceId  = invoiceResult.invoiceId;
+          invoiceUrl = invoiceResult.pdfUrl;
+
+          await Payment.findByIdAndUpdate(payment._id, { invoiceId, invoiceUrl });
+        } catch (invErr) {
+          console.error('⚠️ Failed to generate internship invoice:', invErr.message);
+        }
+
+        try {
+          await sendInternshipPaymentConfirmationEmail({
+            email:             studentDoc.email,
+            name:              studentDoc.name || 'Student',
+            internshipTitle:   internshipDoc.jobTitle || 'Internship',
+            companyName:       internshipDoc.companyName || 'Company',
+            amount:            payment.amount,
+            currency:          payment.currency || 'INR',
+            razorpayPaymentId: razorpay_payment_id,
+            razorpayOrderId:   razorpay_order_id,
+            startDate:         internshipDoc.startDate,
+            offerId:           payment.offerId?.toString() || '',
+            invoiceUrl,
+          });
+        } catch (emailErr) {
+          console.error('⚠️ Failed to send internship payment email:', emailErr.message);
+        }
+      }
+    })().catch((bgErr) => console.error('⚠️ Background invoice/email error:', bgErr));
   } catch (error) {
     console.error('Error verifying Razorpay payment:', error);
 

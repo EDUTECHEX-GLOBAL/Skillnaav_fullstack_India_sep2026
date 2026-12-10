@@ -120,6 +120,7 @@ const Sidebar = ({ isMobile, isOpen, onClose, isDesktopOpen = true }) => {
       localStorage.removeItem("userToken");
       localStorage.removeItem("studentInfo");
       localStorage.removeItem("userInfo");
+      localStorage.removeItem("user");
       localStorage.removeItem("sessionId");
       localStorage.removeItem("schoolAdminId");
       sessionStorage.clear();

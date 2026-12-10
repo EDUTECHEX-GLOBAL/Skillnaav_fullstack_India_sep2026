@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import axios from "../../../../api/axiosInstance";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
-import { toCalendarDateInput, formatCalendarDate, parseCalendarDateNoon } from "../../../../utils/dateUtils";
+import { toCalendarDateInput, parseCalendarDateNoon } from "../../../../utils/dateUtils";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCalendarAlt,
@@ -412,6 +412,9 @@ const InternshipCard = ({ internship, onSelect }) => (
   </div>
 );
 
+const getPartnerAuthToken = () =>
+  localStorage.getItem("partnerToken") || localStorage.getItem("token");
+
 const MockInterviewResults = () => {
   const partnerId = localStorage.getItem("partnerId");
 
@@ -422,6 +425,7 @@ const MockInterviewResults = () => {
   const [submissions, setSubmissions] = useState([]);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [detailsLoading, setDetailsLoading] = useState(false);
   const [error, setError] = useState(null);
 
   // Active filters and views
@@ -436,6 +440,8 @@ const MockInterviewResults = () => {
   // Modals / Drawer / Toggles
   const [selectedSubmission, setSelectedSubmission] = useState(null); // Side Drawer
   const [editingSchedule, setEditingSchedule] = useState(null); // Schedule update Modal
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editFormError, setEditFormError] = useState("");
   const [editFormData, setEditFormData] = useState({
     date: "",
     startTime: "",
@@ -463,6 +469,29 @@ const MockInterviewResults = () => {
 
   const studentListRef = useRef(null);
 
+  const handleSelectInternship = (internshipId) => {
+    setError(null);
+    setDetailsLoading(true);
+    setMockInterviews([]);
+    setSubmissions([]);
+    setStudents([]);
+    setActiveMockId(null);
+    setSearchQuery("");
+    setStatusFilter("ALL");
+    setCurrentPage(1);
+    setSelectedInternshipId(internshipId);
+  };
+
+  const handleBackToInternships = () => {
+    setError(null);
+    setDetailsLoading(false);
+    setMockInterviews([]);
+    setSubmissions([]);
+    setStudents([]);
+    setActiveMockId(null);
+    setSelectedInternshipId("");
+  };
+
   // Fetch all partner internships on mount
   useEffect(() => {
     if (!partnerId) {
@@ -471,69 +500,90 @@ const MockInterviewResults = () => {
       return;
     }
 
+    let cancelled = false;
     const fetchInternships = async () => {
       try {
         const { data } = await axios.get(`/api/interns/partner/${partnerId}`, {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
+            Authorization: `Bearer ${getPartnerAuthToken()}`,
           },
         });
+        if (cancelled) return;
         const items = (data?.data || []).filter(
           (item) => item.internshipType !== "FREE",
         );
         setInternships(items);
-        setInternships(items);
-        setLoading(false);
       } catch (err) {
         console.error("Failed to load internships:", err);
-        setError("Could not load internships. Please refresh.");
-        setLoading(false);
+        if (!cancelled) {
+          setError("Could not load internships. Please refresh.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
     fetchInternships();
+    return () => {
+      cancelled = true;
+    };
   }, [partnerId]);
 
   // Fetch mock interviews, submissions, and students whenever the selected internship changes
   useEffect(() => {
-    if (!selectedInternshipId) return;
+    if (!selectedInternshipId) return undefined;
 
+    let cancelled = false;
     const fetchInternshipData = async () => {
-      setLoading(true);
+      setDetailsLoading(true);
       setError(null);
       try {
-        // 1. Fetch Mock Interview schedule configurations
-        const { data: miList } = await axios.get(
-          `/api/mock-interviews/internship/${selectedInternshipId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
-            },
-          },
-        );
-        setMockInterviews(miList || []);
+        const authHeaders = {
+          Authorization: `Bearer ${getPartnerAuthToken()}`,
+        };
 
-        // 2. Fetch completed student results
-        const { data: subData } = await axios.get(
-          "/api/schedule/mock-interview-results",
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
-            },
-          },
-        );
+        const [miRes, subRes, offerRes] = await Promise.all([
+          axios.get(`/api/mock-interviews/internship/${selectedInternshipId}`, {
+            headers: authHeaders,
+          }),
+          axios.get("/api/schedule/mock-interview-results", {
+            headers: authHeaders,
+          }),
+          axios
+            .get(`/api/offer-letters/accepted/${selectedInternshipId}`, {
+              headers: authHeaders,
+            })
+            .catch((appErr) => {
+              console.log(
+                "No accepted offers found or loaded for this internship:",
+                appErr,
+              );
+              return { data: { accepted: [] } };
+            }),
+        ]);
+
+        if (cancelled) return;
+
+        const miList = miRes?.data || [];
+        const subData = subRes?.data || {};
+        const offerData = offerRes?.data || {};
+
+        setMockInterviews(miList);
+
         const uniqueSubsMap = new Map();
-        
         (subData.submissions || [])
           .filter((sub) => sub.internshipId?._id === selectedInternshipId)
           .forEach((sub) => {
-            const studentIdStr = sub.studentId?._id?.toString() || sub.studentId?.toString();
+            const studentIdStr =
+              sub.studentId?._id?.toString() || sub.studentId?.toString();
             const subKey = studentIdStr + "|" + sub.scheduleDate;
-            
+
             if (!uniqueSubsMap.has(subKey)) {
               const uniqueAnswers = [];
               const seen = new Set();
               let newTotalScore = 0;
-              
+
               (sub.answers || []).forEach((ans) => {
                 const ansKey = (ans.questionText || "").trim().toLowerCase();
                 if (ansKey && !seen.has(ansKey)) {
@@ -542,7 +592,7 @@ const MockInterviewResults = () => {
                   newTotalScore += ans.aiScore || 0;
                 }
               });
-              
+
               uniqueSubsMap.set(subKey, {
                 ...sub,
                 answers: uniqueAnswers,
@@ -550,46 +600,37 @@ const MockInterviewResults = () => {
               });
             }
           });
-          
+
         setSubmissions(Array.from(uniqueSubsMap.values()));
 
-        // 3. Fetch active/accepted students in this internship
-        let acceptedStudents = [];
-        try {
-          const { data: offerData } = await axios.get(
-            `/api/offer-letters/accepted/${selectedInternshipId}`,
-            {
-              headers: {
-                Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
-              },
-            },
-          );
-          const offerList = offerData?.accepted || [];
-          acceptedStudents = offerList
-            .filter((offer) => offer.studentId)
-            .map((offer) => offer.studentId);
-        } catch (appErr) {
-          console.log(
-            "No accepted offers found or loaded for this internship:",
-            appErr,
-          );
-        }
+        const offerList = offerData?.accepted || [];
+        const acceptedStudents = offerList
+          .filter((offer) => offer.studentId)
+          .map((offer) => offer.studentId);
         setStudents(acceptedStudents);
 
         setActiveMockId(null);
       } catch (err) {
         console.error("Failed to load internship mock details:", err);
-        setError("Failed to load mock interview results. Please try again.");
+        if (!cancelled) {
+          setError("Failed to load mock interview results. Please try again.");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setDetailsLoading(false);
+        }
       }
     };
 
     fetchInternshipData();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedInternshipId]);
 
   // Actions
   const handleEditOpen = (mi) => {
+    setEditFormError("");
     setEditingSchedule(mi);
     setEditFormData({
       date: mi.date ? toCalendarDateInput(mi.date) : "",
@@ -599,14 +640,25 @@ const MockInterviewResults = () => {
   };
 
   const handleEditSave = async () => {
-    if (!editingSchedule) return;
+    if (!editingSchedule || savingEdit) return;
+    const todayStr = toCalendarDateInput(new Date());
+    if (!editFormData.date) {
+      setEditFormError("Please select a valid date.");
+      return;
+    }
+    if (editFormData.date < todayStr) {
+      setEditFormError("Mock interview date cannot be a previous date. Please select today or a future date.");
+      return;
+    }
+    setEditFormError("");
     try {
+      setSavingEdit(true);
       await axios.put(
         `/api/mock-interviews/${editingSchedule._id}`,
         editFormData,
         {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
+            Authorization: `Bearer ${getPartnerAuthToken()}`,
           },
         },
       );
@@ -615,14 +667,20 @@ const MockInterviewResults = () => {
         `/api/mock-interviews/internship/${selectedInternshipId}`,
         {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
+            Authorization: `Bearer ${getPartnerAuthToken()}`,
           },
         },
       );
       setMockInterviews(miList || []);
       setEditingSchedule(null);
     } catch (err) {
-      alert("Failed to update schedule. Please try again.");
+      setEditFormError(
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          "Failed to update schedule. Please try again."
+      );
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -631,7 +689,7 @@ const MockInterviewResults = () => {
     try {
       await axios.delete(`/api/mock-interviews/${deletingScheduleId}`, {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
+          Authorization: `Bearer ${getPartnerAuthToken()}`,
         },
       });
       // Refresh
@@ -639,7 +697,7 @@ const MockInterviewResults = () => {
         `/api/mock-interviews/internship/${selectedInternshipId}`,
         {
           headers: {
-            Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("partnerToken")}`,
+            Authorization: `Bearer ${getPartnerAuthToken()}`,
           },
         },
       );
@@ -718,6 +776,30 @@ const MockInterviewResults = () => {
             {error}
           </p>
         </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+          {selectedInternshipId && (
+            <button
+              type="button"
+              onClick={handleBackToInternships}
+              className="px-4 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold text-xs cursor-pointer"
+            >
+              Back to Internships
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedInternshipId) {
+                handleSelectInternship(selectedInternshipId);
+              } else {
+                window.location.reload();
+              }
+            }}
+            className="px-4 py-2 bg-rose-600 text-white hover:bg-rose-700 rounded-xl font-bold text-xs cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
       </div>
     );
   }
@@ -771,8 +853,8 @@ const MockInterviewResults = () => {
         <div className="flex flex-col sm:flex-row items-center gap-4 z-50 mt-4 md:mt-0">
           {selectedInternshipId && (
             <button
-              onClick={() => setSelectedInternshipId("")}
-              className="px-5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-indigo-600 rounded-xl font-bold transition flex items-center justify-center gap-2 text-xs shadow-sm active:scale-95"
+              onClick={handleBackToInternships}
+              className="px-5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-indigo-600 rounded-xl font-bold transition flex items-center justify-center gap-2 text-xs shadow-sm active:scale-95 cursor-pointer"
             >
               <FontAwesomeIcon icon={faArrowLeft} className="text-[10px]" />
               Back to Internships
@@ -787,7 +869,7 @@ const MockInterviewResults = () => {
             <InternshipCard
               key={int._id}
               internship={int}
-              onSelect={(id) => setSelectedInternshipId(id)}
+              onSelect={handleSelectInternship}
             />
           ))}
 
@@ -819,6 +901,16 @@ const MockInterviewResults = () => {
               </button>
             </div>
           )}
+        </div>
+      ) : detailsLoading ? (
+        <div className="bg-white rounded-3xl border border-slate-100 p-12 text-center shadow-sm flex flex-col items-center justify-center min-h-[320px] gap-3 text-slate-500">
+          <FontAwesomeIcon
+            icon={faSpinner}
+            className="animate-spin text-3xl text-indigo-600"
+          />
+          <span className="font-semibold text-sm">
+            Loading Mock Interview Schedule...
+          </span>
         </div>
       ) : mockInterviews.length === 0 ? (
         /* Empty State */
@@ -1369,7 +1461,13 @@ const MockInterviewResults = () => {
       )}
 
       {/* MODAL: Reschedule / Edit Schedule */}
-      {editingSchedule && (
+      {editingSchedule && (() => {
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const todayStr = toCalendarDateInput(startOfToday);
+        const selectedDateObj = parseCalendarDateNoon(editFormData.date);
+
+        return (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl shadow-xl border border-slate-100 w-full max-w-md p-6 flex flex-col gap-5">
             <div>
@@ -1381,6 +1479,12 @@ const MockInterviewResults = () => {
               </p>
             </div>
 
+            {editFormError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {editFormError}
+              </div>
+            )}
+
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
@@ -1388,20 +1492,38 @@ const MockInterviewResults = () => {
                 </label>
                 <div className="relative w-full">
                   <DatePicker
-                    selected={parseCalendarDateNoon(editFormData.date)}
+                    selected={selectedDateObj}
+                    minDate={startOfToday}
+                    filterDate={(d) => {
+                      const check = new Date(d);
+                      check.setHours(0, 0, 0, 0);
+                      return check >= startOfToday;
+                    }}
+                    onChangeRaw={(e) => e.preventDefault()}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Tab" && e.key !== "Escape") {
+                        e.preventDefault();
+                      }
+                    }}
                     onChange={(date) => {
                       if (!date) {
                         setEditFormData({ ...editFormData, date: "" });
-                      } else {
-                        const y = date.getFullYear();
-                        const m = String(date.getMonth() + 1).padStart(2, "0");
-                        const d = String(date.getDate()).padStart(2, "0");
-                        setEditFormData({ ...editFormData, date: `${y}-${m}-${d}` });
+                        return;
                       }
+                      const y = date.getFullYear();
+                      const m = String(date.getMonth() + 1).padStart(2, "0");
+                      const d = String(date.getDate()).padStart(2, "0");
+                      const nextStr = `${y}-${m}-${d}`;
+                      if (nextStr < todayStr) {
+                        setEditFormError("Mock interview date cannot be a previous date. Please select today or a future date.");
+                        return;
+                      }
+                      setEditFormError("");
+                      setEditFormData({ ...editFormData, date: nextStr });
                     }}
                     dateFormat="dd-MM-yyyy"
                     placeholderText="DD-MM-YYYY"
-                    className="w-full bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-3 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer"
+                    className="w-full bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-3 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer caret-transparent"
                     wrapperClassName="w-full"
                   />
                 </div>
@@ -1439,25 +1561,38 @@ const MockInterviewResults = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-55">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setEditingSchedule(null)}
-                className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-550 rounded-xl font-bold transition text-xs"
+                disabled={savingEdit}
+                onClick={() => {
+                  setEditFormError("");
+                  setEditingSchedule(null);
+                }}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition text-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={savingEdit}
                 onClick={handleEditSave}
-                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-750 text-white rounded-xl font-bold transition shadow-md text-xs"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition shadow-md text-xs cursor-pointer disabled:opacity-75 disabled:cursor-wait"
               >
-                Save Updates
+                {savingEdit ? (
+                  <>
+                    <FontAwesomeIcon icon={faSpinner} className="animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <span>Save Updates</span>
+                )}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* MODAL: Delete Schedule Confirmation */}
       {deletingScheduleId && (

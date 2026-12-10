@@ -7,6 +7,8 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { io } from "socket.io-client";
 import { useNavigate } from "react-router-dom";
 import axios from "../../../../api/axiosInstance";
+import CompactSelect from "../../../../components/CompactSelect";
+import { formatSupportMessageText } from "../../../../utils/formatSupportMessageText";
 import {
   FaPaperPlane,
   FaSpinner,
@@ -109,7 +111,6 @@ const PARTNER_CATEGORIES = [
   "Account Issues",
   "Posted Internship Issues",
   "General Inquiry",
-  "Internship Access",
 ];
 const STATUS_OPTIONS = ["All", "open", "in-progress", "resolved", "closed"];
 const PRIORITY_OPTIONS = ["All", "low", "medium", "high", "urgent"];
@@ -877,18 +878,10 @@ function SearchFilterBar({
 
   return (
     <div style={{ fontFamily: "'DM Sans','Segoe UI',sans-serif" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          flexWrap: "nowrap",
-        }}
-      >
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
         <div
+          className="w-full sm:w-auto sm:flex-1 min-w-0"
           style={{
-            flex: 1,
-            minWidth: 0,
             display: "flex",
             alignItems: "center",
             gap: 8,
@@ -911,6 +904,7 @@ function SearchFilterBar({
           />
           {/*Add marginTop: "0px" for alignment - 06-08-2026 */}
           <input
+            className="input-reset"
             value={filters.search}
             onChange={(e) => update("search", e.target.value)}
             onFocus={() => setFocused(true)}
@@ -918,6 +912,9 @@ function SearchFilterBar({
             placeholder="Search partner, subject…"
             style={{
               marginTop: "0px",
+              padding: 0,
+              height: "100%",
+              width: "100%",
               flex: 1,
               border: "none",
               outline: "none",
@@ -996,39 +993,22 @@ function SearchFilterBar({
             <FaChevronDown style={{ width: 8, height: 8 }} />
           )}
         </button>
-        <div style={{ position: "relative", flexShrink: 0 }}>
-          <select
+        <div style={{ flexShrink: 0, width: 102 }}>
+          <CompactSelect
             value={filters.sort}
-            onChange={(e) => update("sort", e.target.value)}
-            style={{
-              appearance: "none",
+            onChange={(val) => update("sort", val)}
+            ariaLabel="Sort tickets"
+            accent={accent}
+            options={SORT_OPTIONS}
+            buttonStyle={{
               height: 38,
-              padding: "0 24px 0 10px",
+              padding: "0 10px",
               border: "1.5px solid #d1d5db",
               borderRadius: 8,
               background: "#fff",
               color: "#374151",
               fontWeight: 600,
               fontSize: "0.78rem",
-              cursor: "pointer",
-              outline: "none",
-              fontFamily: "inherit",
-            }}
-          >
-            {SORT_OPTIONS.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-          <FaChevronDown
-            style={{
-              position: "absolute",
-              right: 7,
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: 8,
-              height: 8,
-              color: "#9ca3af",
-              pointerEvents: "none",
             }}
           />
         </div>
@@ -1061,50 +1041,46 @@ function SearchFilterBar({
           onClick={onBellClick}
         />
       </div>
-      <div
-        style={{
-          overflow: "hidden",
-          maxHeight: open ? 200 : 0,
-          opacity: open ? 1 : 0,
-          transition: "max-height 0.25s ease, opacity 0.2s ease",
-          marginTop: open ? 10 : 0,
-        }}
-      >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3,1fr)",
-            gap: 8,
-            background: "#f9fafb",
-            border: "1.5px solid #e5e7eb",
-            borderRadius: 10,
-            padding: "10px 12px",
-          }}
-        >
-          {filterFields.map(({ label, key, opts }) => (
-            <div key={key}>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: "0.62rem",
-                  fontWeight: 700,
-                  color: "#6b7280",
-                  marginBottom: 4,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                  fontFamily: "inherit",
-                }}
-              >
-                {label}
-              </label>
-              <div style={{ position: "relative" }}>
-                <select
-                  value={filters[key]}
-                  onChange={(e) => update(key, e.target.value)}
+      {open && (
+        <div style={{ overflow: "visible", marginTop: 10 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 8,
+              background: "#f9fafb",
+              border: "1.5px solid #e5e7eb",
+              borderRadius: 10,
+              padding: "10px 12px",
+            }}
+          >
+            {filterFields.map(({ label, key, opts }) => (
+              <div key={key} style={{ minWidth: 0 }}>
+                <label
                   style={{
-                    width: "100%",
-                    appearance: "none",
-                    padding: "5px 22px 5px 8px",
+                    display: "block",
+                    fontSize: "0.62rem",
+                    fontWeight: 700,
+                    color: "#6b7280",
+                    marginBottom: 4,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {label}
+                </label>
+                <CompactSelect
+                  value={filters[key]}
+                  onChange={(val) => update(key, val)}
+                  ariaLabel={label}
+                  accent={accent}
+                  options={opts.map((o) => ({
+                    value: o,
+                    label: o === "All" ? "All" : cap(o),
+                  }))}
+                  buttonStyle={{
+                    padding: "5px 8px",
                     border:
                       filters[key] !== "All"
                         ? `1.5px solid ${accent}`
@@ -1115,34 +1091,13 @@ function SearchFilterBar({
                     color: filters[key] !== "All" ? accent : "#374151",
                     fontWeight: filters[key] !== "All" ? 600 : 400,
                     fontSize: "0.76rem",
-                    cursor: "pointer",
-                    outline: "none",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  {opts.map((o) => (
-                    <option key={o} value={o}>
-                      {o === "All" ? "All" : cap(o)}
-                    </option>
-                  ))}
-                </select>
-                <FaChevronDown
-                  style={{
-                    position: "absolute",
-                    right: 6,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    width: 7,
-                    height: 7,
-                    color: "#9ca3af",
-                    pointerEvents: "none",
                   }}
                 />
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -1483,10 +1438,11 @@ function ChatBubble({ msg, selected, onDelete }) {
                   fontSize: "0.8rem",
                   lineHeight: 1.45,
                   wordBreak: "break-word",
+                  whiteSpace: "pre-wrap",
                   margin: 0,
                 }}
               >
-                {msg.text}
+                {formatSupportMessageText(msg.text)}
               </p>
             )}
             {(msg.attachments || []).map((att, ai) => (
@@ -1577,10 +1533,11 @@ function ChatBubble({ msg, selected, onDelete }) {
                   fontSize: "0.8rem",
                   lineHeight: 1.45,
                   wordBreak: "break-word",
+                  whiteSpace: "pre-wrap",
                   margin: 0,
                 }}
               >
-                {msg.text}
+                {formatSupportMessageText(msg.text)}
               </p>
             )}
             {(msg.attachments || []).map((att, ai) => (
@@ -1642,10 +1599,11 @@ function ChatBubble({ msg, selected, onDelete }) {
                   fontSize: "0.8rem",
                   lineHeight: 1.45,
                   wordBreak: "break-word",
+                  whiteSpace: "pre-wrap",
                   margin: 0,
                 }}
               >
-                {msg.text}
+                {formatSupportMessageText(msg.text)}
               </p>
             )}
             {(msg.attachments || []).map((att, ai) => (
@@ -2306,6 +2264,7 @@ function ChatArea({
       <input
         ref={fileInput}
         type="file"
+        className="hidden"
         multiple
         accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.gif,.webp"
         style={{ display: "none" }}
@@ -2637,6 +2596,7 @@ function ChatArea({
             </button>
             <input
               type="text"
+              className="input-reset"
               placeholder={
                 isListening
                   ? "Listening..."
@@ -2648,6 +2608,7 @@ function ChatArea({
               }
               style={{
                 flex: 1,
+                margin: 0,
                 height: 38,
                 boxSizing: "border-box",
                 border: `1.5px solid ${isAutoEsc ? "#41198b" : "#d1d5db"}`,
@@ -2663,8 +2624,6 @@ function ChatArea({
                 background: "#fff",
                 color: "#1f2937",
                 transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                display: "flex",
-                alignItems: "center",
               }}
               onFocus={(e) => {
                 e.target.style.borderColor = isAutoEsc

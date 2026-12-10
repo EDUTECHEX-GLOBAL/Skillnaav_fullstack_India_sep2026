@@ -16,6 +16,9 @@ import {
   FaHeart,
 } from "react-icons/fa";
 import { AiOutlineStar, AiOutlineLike, AiOutlineDislike } from "react-icons/ai";
+import { resolveSchoolAdminIdAsync } from "../../utils/schoolAdminIdentity";
+import NoticeModal from "../../utils/NoticeModal";
+import { formatInternshipCompensation } from "../../utils/internshipFormatters";
 
 const AI_API = "/api/ai";
 
@@ -203,7 +206,7 @@ const InternshipDetailsModal = ({ internship, onClose }) => {
                   Compensation
                 </p>
                 <p className="font-bold text-gray-900 text-sm leading-tight">
-                  {internship.pay || "Unpaid / Free"}
+                  {formatInternshipCompensation(internship)}
                 </p>
               </div>
             </div>
@@ -566,22 +569,35 @@ const SavedJobsPage = () => {
     }
   };
 
+  const [notice, setNotice] = useState({ open: false, title: "", message: "" });
+
   const openModal = async (status, internshipId) => {
     const token =
       localStorage.getItem("schoolAdminToken") ||
+      sessionStorage.getItem("schoolAdminToken") ||
       localStorage.getItem("token") ||
       localStorage.getItem("authToken") ||
       localStorage.getItem("adminToken");
 
-    const schoolAdminId =
-      localStorage.getItem("schoolAdminId") || localStorage.getItem("adminId");
-
     if (!token) {
-      alert("Session expired. Please log in again.");
+      setNotice({
+        open: true,
+        title: "Session Expired",
+        message: "Session expired. Please log in again.",
+      });
       return;
     }
+
+    const schoolAdminId =
+      (await resolveSchoolAdminIdAsync()) ||
+      localStorage.getItem("adminId");
+
     if (!internshipId || !schoolAdminId) {
-      alert("Missing required data. Please login again.");
+      setNotice({
+        open: true,
+        title: "Missing Required Data",
+        message: "Missing required data. Please login again.",
+      });
       return;
     }
 
@@ -767,12 +783,10 @@ const SavedJobsPage = () => {
                       </span>
                     </div>
                   )}
-                  {job.pay && (
-                    <div className="flex items-center gap-2">
-                      <FaRupeeSign className="text-gray-400 shrink-0" />
-                      <span>{job.pay}</span>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <FaRupeeSign className="text-gray-400 shrink-0" />
+                    <span>{formatInternshipCompensation(job)}</span>
+                  </div>
                   {job.internshipType && (
                     <div className="flex items-center gap-2">
                       <FaLaptopHouse className="text-gray-400 shrink-0" />
@@ -883,6 +897,14 @@ const SavedJobsPage = () => {
           onClose={() => setDetailsInternship(null)}
         />
       )}
+
+      {/* Custom Notification Modal */}
+      <NoticeModal
+        open={notice.open}
+        title={notice.title}
+        message={notice.message}
+        onClose={() => setNotice({ open: false, title: "", message: "" })}
+      />
     </div>
   );
 };

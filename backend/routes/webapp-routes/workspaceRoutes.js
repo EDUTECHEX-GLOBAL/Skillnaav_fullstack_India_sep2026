@@ -21,6 +21,7 @@ const {
   listCustomTools,
   createCustomTool,
   deleteCustomTool,
+  checkEmbeddability,
 } = require("../../controllers/workspaceController");
 
 const router = express.Router();
@@ -33,6 +34,7 @@ const cadMemoryUpload = multer({
 // Public open-source compiler runner, health check & CAD config
 router.get("/config", getCadConfig);
 router.get("/health", getCompilerHealth);
+router.get("/check-embed", checkEmbeddability);
 router.post("/run-code", runCode);
 
 router.use(authenticate);

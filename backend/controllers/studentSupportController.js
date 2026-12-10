@@ -16,6 +16,7 @@ const path   = require("path");
 const multer = require("multer");
 const Ticket      = require("../models/Ticket");
 const { Message, decryptMessages, decryptText } = require("../models/Message");
+const SchoolAdmin = require("../models/webapp-models/schoolAdmin/SchoolAdminModel");
 
 /* ═══════════════════════════════════════════════════════════════
    MULTER SETUP
@@ -57,10 +58,7 @@ const toSchoolRoom    = (school) => "school_admin_" + school.replace(/\s+/g, "_"
 const getDisplayName  = (user)   => user.name  || user.username || "Student";
 const getDisplayEmail = (user)   => user.email || user.username || "unknown";
 const isSchoolStudent = (user)   =>
-  !!(
-    (user.school     && user.school.trim()     !== "" && user.school     !== "Not specified") ||
-    (user.schoolName && user.schoolName.trim() !== "" && user.schoolName !== "Not specified")
-  );
+  Boolean(user && (user.schoolAdmin || user.isB2B));
 
 /** Strip binary `data` field — safe to JSON-encode */
 const stripBinary = (att) => {
@@ -104,11 +102,22 @@ exports.createTicket = async (req, res) => {
     if (!category || !priority || !message)
       return res.status(400).json({ success: false, message: "All fields are required" });
 
+    if (category === "Internship Access")
+      return res.status(400).json({ success: false, message: "Internship Access category has been removed. Please choose another category." });
+
     if (category === "Internship Access" && (!courseName || !courseName.trim()))
       return res.status(400).json({ success: false, message: "Course name is required for Internship Access tickets" });
 
     const hasSchool = isSchoolStudent(req.user);
-    const school    = hasSchool ? (req.user.school || req.user.schoolName).trim() : "Not specified";
+    let school = "Not specified";
+    if (hasSchool) {
+      let rawSchool = (req.user.school || req.user.schoolName || "").trim();
+      if ((!rawSchool || rawSchool === "Not specified") && req.user.schoolAdmin) {
+        const sa = await SchoolAdmin.findById(req.user.schoolAdmin).select("schoolName").lean();
+        if (sa?.schoolName) rawSchool = sa.schoolName.trim();
+      }
+      school = rawSchool && rawSchool !== "Not specified" ? rawSchool : "Not specified";
+    }
     const subject   = category === "Internship Access" && courseName?.trim()
       ? "Internship Access - " + courseName.trim()
       : category;

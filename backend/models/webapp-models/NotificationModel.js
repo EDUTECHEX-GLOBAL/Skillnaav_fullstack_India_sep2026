@@ -9,6 +9,13 @@ const notificationSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Partnerwebapp',
   },
+  schoolAdminId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'SchoolAdmin',
+  },
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+  },
   title: String,
   message: String,
   link: String, // could be offer letter, etc.

@@ -435,6 +435,7 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
 
   const inputBase = {
     width: "100%",
+    margin: 0,
     padding: "11px 14px",
     border: "1.5px solid #e5e7eb",
     borderRadius: "10px",
@@ -466,6 +467,9 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
         @keyframes fadeSlideIn {
           from { opacity:0; transform:translateY(6px); }
           to { opacity:1; transform:translateY(0); }
+        }
+        .fp-input {
+          margin: 0 !important;
         }
         .fp-input:focus {
           border-color: #2563eb !important;
@@ -794,7 +798,7 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
               >
                 New password
               </label>
-              <div style={{ position: "relative" }}>
+              <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                 <input
                   className="fp-input"
                   type={showNewPassword ? "text" : "password"}
@@ -813,12 +817,15 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
                     right: "12px",
                     top: "50%",
                     transform: "translateY(-50%)",
+                    margin: 0,
                     background: "none",
                     border: "none",
                     cursor: "pointer",
                     color: "#9ca3af",
                     padding: "2px",
                     display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                   aria-label={
                     showNewPassword ? "Hide password" : "Show password"
@@ -842,7 +849,7 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
               >
                 Confirm password
               </label>
-              <div style={{ position: "relative" }}>
+              <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                 <input
                   className="fp-input"
                   type={showConfirmPassword ? "text" : "password"}
@@ -868,12 +875,15 @@ const SchoolAdminForgotPassword = ({ onClose }) => {
                     right: "12px",
                     top: "50%",
                     transform: "translateY(-50%)",
+                    margin: 0,
                     background: "none",
                     border: "none",
                     cursor: "pointer",
                     color: "#9ca3af",
                     padding: "2px",
                     display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                   aria-label={
                     showConfirmPassword ? "Hide password" : "Show password"

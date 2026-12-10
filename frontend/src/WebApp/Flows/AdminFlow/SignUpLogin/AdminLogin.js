@@ -76,13 +76,13 @@ const AdminLogin = () => {
   };
 
   return (
-    <div className="flex flex-col xl:flex-row min-h-screen font-poppins">
-      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
+    <div className="min-h-screen w-full flex flex-col xl:flex-row font-poppins bg-white">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center bg-gray-50">
         <img src={adminImage} alt="Admin Login" className="w-full h-full object-cover" />
       </div>
 
       <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
-        <div className="w-full max-w-md my-auto flex flex-col justify-center">
+        <div className="w-full max-w-md flex flex-col justify-center">
           <h1 className="text-3xl font-extrabold mb-4 text-center text-gray-800">Admin Login</h1>
           <h2 className="text-lg font-medium mb-6 text-center text-gray-600">Sign in to access the dashboard</h2>
 

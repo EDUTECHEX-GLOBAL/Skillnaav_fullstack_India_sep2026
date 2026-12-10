@@ -27,7 +27,7 @@ const plans = [
   },
   {
     title: "Premium Basic",
-    price: "9.99",
+    price: "849",
     duration: 2,
     features: [
       "Unlimited internship postings",
@@ -45,7 +45,7 @@ const plans = [
   },
   {
     title: "Premium Plus",
-    price: "19.99",
+    price: "1,699",
     duration: 5,
     features: [
       "All Premium Basic features",
@@ -333,14 +333,14 @@ export default function PartnerPremiumPage() {
       )}
 
       {/* Header row */}
-      <div className="max-w-7xl mx-auto mb-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
-        <div>
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-50 border border-indigo-200 mb-4">
+      <div className="max-w-7xl mx-auto mb-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 mb-2.5">
             <span className="w-2 h-2 bg-indigo-500 rounded-full"></span>
-            <span className="text-xs font-bold tracking-widest text-indigo-600 uppercase">Partner Premium Plans</span>
+            <span className="text-[11px] font-bold tracking-widest text-indigo-600 uppercase">Partner Premium Plans</span>
           </div>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900">Choose Your Partner Plan</h1>
-          <div className="w-20 h-1 bg-gradient-to-r from-indigo-500 to-purple-500 mt-3 rounded-full"></div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 leading-tight">Choose Your Partner Plan</h1>
+          <div className="w-16 h-1 bg-gradient-to-r from-indigo-500 to-purple-500 mt-2.5 rounded-full"></div>
         </div>
 
         {/* Active plan banner */}
@@ -357,23 +357,26 @@ export default function PartnerPremiumPage() {
             remainingText = `${days}d ${hours}h ${mins}m`;
           }
           return (
-            <div className={`w-full lg:w-auto bg-gradient-to-r ${isExpired ? "from-red-50 to-orange-50 border-red-200" : "from-purple-50 to-indigo-50 border-purple-200"} border rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row gap-6 items-start sm:items-center`}>
-              <div>
-                <p className={`text-xs font-bold tracking-widest ${isExpired ? "text-red-600" : "text-purple-600"} uppercase mb-1`}>
+            <div className={`w-full lg:w-auto lg:shrink-0 bg-gradient-to-r ${isExpired ? "from-red-50 to-orange-50 border-red-200" : "from-purple-50 to-indigo-50 border-purple-200"} border rounded-xl px-4 py-3 shadow-sm flex flex-col sm:flex-row gap-3 sm:gap-4 items-start sm:items-center`}>
+              <div className="whitespace-nowrap">
+                <p className={`text-[10px] font-bold tracking-wider ${isExpired ? "text-red-600" : "text-purple-600"} uppercase leading-none mb-1`}>
                   {isExpired ? "Partner Premium Expired" : "Partner Premium Active"}
                 </p>
-                <h2 className={`text-xl font-bold ${isExpired ? "text-red-700" : "text-purple-700"}`}>{partner.planType || "Premium"}</h2>
+                <h2 className={`text-base sm:text-lg font-bold leading-tight ${isExpired ? "text-red-700" : "text-purple-700"}`}>{partner.planType || "Premium"}</h2>
               </div>
-              <div className={`hidden sm:block w-px h-10 ${isExpired ? "bg-red-200" : "bg-purple-200"}`}></div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase">Time Left</p>
-                <p className={`text-sm font-bold ${isExpired ? "text-red-600" : "text-purple-700"}`}>{remainingText}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase">Expires On</p>
-                <p className="text-sm font-semibold text-gray-700">
-                  {exp ? exp.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
-                </p>
+              <div className={`hidden sm:block w-px h-8 shrink-0 ${isExpired ? "bg-red-200/80" : "bg-purple-200/80"}`}></div>
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 w-full sm:w-auto">
+                <div className="whitespace-nowrap">
+                  <p className="text-[10px] font-semibold tracking-wider text-gray-500 uppercase leading-none mb-1">Time Left</p>
+                  <p className={`text-xs sm:text-sm font-bold leading-tight ${isExpired ? "text-red-600" : "text-purple-700"}`}>{remainingText}</p>
+                </div>
+                <div className={`hidden sm:block w-px h-8 shrink-0 ${isExpired ? "bg-red-200/80" : "bg-purple-200/80"}`}></div>
+                <div className="whitespace-nowrap">
+                  <p className="text-[10px] font-semibold tracking-wider text-gray-500 uppercase leading-none mb-1">Expires On</p>
+                  <p className="text-xs sm:text-sm font-semibold text-gray-700 leading-tight">
+                    {exp ? exp.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                  </p>
+                </div>
               </div>
             </div>
           );

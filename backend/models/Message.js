@@ -163,6 +163,9 @@ messageSchema.post("find", function (docs) {
       if (doc && doc.text) {
         doc.text = decrypt(doc.text);
       }
+      if (doc && doc.replyTo && typeof doc.replyTo === "object" && doc.replyTo.text) {
+        doc.replyTo.text = decrypt(doc.replyTo.text);
+      }
     }
   }
 });
@@ -170,6 +173,9 @@ messageSchema.post("find", function (docs) {
 messageSchema.post("findOne", function (doc) {
   if (doc && doc.text) {
     doc.text = decrypt(doc.text);
+  }
+  if (doc && doc.replyTo && typeof doc.replyTo === "object" && doc.replyTo.text) {
+    doc.replyTo.text = decrypt(doc.replyTo.text);
   }
 });
 
@@ -182,6 +188,9 @@ const Message =
 const decryptMessage = (doc) => {
   if (!doc) return doc;
   if (doc.text) doc.text = decrypt(doc.text);
+  if (doc.replyTo && typeof doc.replyTo === "object" && doc.replyTo.text) {
+    doc.replyTo.text = decrypt(doc.replyTo.text);
+  }
   return doc;
 };
 

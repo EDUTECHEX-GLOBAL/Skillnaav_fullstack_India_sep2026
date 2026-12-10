@@ -11,7 +11,6 @@ import {
   FaCreditCard,
   FaUserGraduate,
   FaQuestionCircle,
-  FaBriefcase,
   FaUsers,
   FaUserTie,
   FaPaperclip,
@@ -73,11 +72,6 @@ const STUDENT_CATEGORIES = [
     id: "Billing & Payments",
     name: "Billing & Payments",
     icon: <FaCreditCard className="w-3 h-3 text-green-500" />,
-  },
-  {
-    id: "Internship Access",
-    name: "Internship Access",
-    icon: <FaBriefcase className="w-3 h-3 text-purple-500" />,
   },
   {
     id: "Account Issue",
@@ -2516,6 +2510,7 @@ const SchoolAdminSupport = () => {
                       </button>
                       <input
                         type="text"
+                        className="input-reset"
                         placeholder={
                           atts.length > 0
                             ? "Add a caption (optional)…"
@@ -2527,6 +2522,7 @@ const SchoolAdminSupport = () => {
                         }
                         style={{
                           flex: 1,
+                          margin: 0,
                           height: 38,
                           boxSizing: "border-box",
                           border: "1.5px solid #d1d5db",
@@ -2539,8 +2535,6 @@ const SchoolAdminSupport = () => {
                           background: "#fff",
                           color: "#1f2937",
                           transition: "border-color 0.15s ease, box-shadow 0.15s ease",
-                          display: "flex",
-                          alignItems: "center",
                         }}
                         onFocus={(e) => {
                           e.target.style.borderColor = "#6366f1";

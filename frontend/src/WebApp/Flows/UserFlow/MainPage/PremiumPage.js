@@ -305,7 +305,7 @@ function PremiumPage() {
   }
 
   return (
-    <div id="pricing" className="py-12 my-12 pb-12 lg:py-16 relative">
+    <div id="pricing" className="px-2 sm:px-4 pt-2 pb-10 relative">
 
       {/* Alert */}
       {alert.show && (
@@ -348,37 +348,40 @@ function PremiumPage() {
       )}
 
       {/* Header row */}
-      <div className="max-w-7xl mx-auto mb-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
-        <div>
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-indigo-50 border border-indigo-200 mb-4">
+      <div className="max-w-7xl mx-auto mb-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 mb-2.5">
             <span className="w-2 h-2 bg-indigo-500 rounded-full"></span>
-            <span className="text-xs font-bold tracking-widest text-indigo-600 uppercase">Student Premium Plans</span>
+            <span className="text-[11px] font-bold tracking-widest text-indigo-600 uppercase">Student Premium Plans</span>
           </div>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900">Choose Your Student Plan</h1>
-          <div className="w-20 h-1 bg-gradient-to-r from-indigo-500 to-purple-500 mt-3 rounded-full"></div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 leading-tight">Choose Your Student Plan</h1>
+          <div className="w-16 h-1 bg-gradient-to-r from-indigo-500 to-purple-500 mt-2.5 rounded-full"></div>
         </div>
 
         {/* Active plan banner */}
         {isPremium && (() => {
           const { expDate, timeLeftText } = getBannerData();
           return (
-            <div className="w-full lg:w-auto bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row gap-6 items-start sm:items-center">
-              <div>
-                <p className="text-xs font-bold tracking-widest text-purple-600 uppercase mb-1">Premium Active</p>
-                <h2 className="text-xl font-bold text-purple-700">{planType}</h2>
+            <div className="w-full lg:w-auto lg:shrink-0 bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-xl px-4 py-3 shadow-sm flex flex-col sm:flex-row gap-3 sm:gap-4 items-start sm:items-center">
+              <div className="whitespace-nowrap">
+                <p className="text-[10px] font-bold tracking-wider text-purple-600 uppercase leading-none mb-1">Premium Active</p>
+                <h2 className="text-base sm:text-lg font-bold text-purple-700 leading-tight">{planType}</h2>
               </div>
-              <div className="hidden sm:block w-px h-10 bg-purple-200"></div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase">Time Left</p>
-                <p className="text-sm font-bold text-purple-700">{timeLeftText}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase">Expires On</p>
-                <p className="text-sm font-semibold text-gray-700">
-                  {expDate && !isNaN(expDate)
-                    ? expDate.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
-                    : "N/A"}
-                </p>
+              <div className="hidden sm:block w-px h-8 bg-purple-200/80 shrink-0"></div>
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 w-full sm:w-auto">
+                <div className="whitespace-nowrap">
+                  <p className="text-[10px] font-semibold tracking-wider text-gray-500 uppercase leading-none mb-1">Time Left</p>
+                  <p className="text-xs sm:text-sm font-bold text-purple-700 leading-tight">{timeLeftText}</p>
+                </div>
+                <div className="hidden sm:block w-px h-8 bg-purple-200/80 shrink-0"></div>
+                <div className="whitespace-nowrap">
+                  <p className="text-[10px] font-semibold tracking-wider text-gray-500 uppercase leading-none mb-1">Expires On</p>
+                  <p className="text-xs sm:text-sm font-semibold text-gray-700 leading-tight">
+                    {expDate && !isNaN(expDate)
+                      ? expDate.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+                      : "N/A"}
+                  </p>
+                </div>
               </div>
             </div>
           );

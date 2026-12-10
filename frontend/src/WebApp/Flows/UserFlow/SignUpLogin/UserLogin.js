@@ -85,7 +85,9 @@ const UserLogin = () => {
       localStorage.removeItem("userToken");
       localStorage.removeItem("studentInfo");
       localStorage.removeItem("userInfo");
+      localStorage.removeItem("user");
       localStorage.removeItem("sessionId");
+      localStorage.removeItem("schoolAdminId");
       localStorage.setItem("userToken", data.token);
 
       const schoolAdminId = data.schoolAdmin || data.schoolAdminId || null;
@@ -140,9 +142,9 @@ const UserLogin = () => {
   };
 
   return (
-    <div className="flex flex-col xl:flex-row min-h-screen font-poppins">
+    <div className="min-h-screen w-full flex flex-col xl:flex-row font-poppins bg-white">
       {/* Left Section (Image) - Hidden on mobile/tablet, full height on desktop like revamp */}
-      <div className="hidden xl:flex xl:w-1/2 items-center justify-center">
+      <div className="hidden xl:flex xl:w-1/2 items-center justify-center bg-gray-50">
         <img
           src={loginImage}
           alt="login"
@@ -152,7 +154,7 @@ const UserLogin = () => {
 
       {/* Right Section (Form) */}
       <div className="flex flex-col items-center justify-center px-4 py-8 sm:p-8 w-full xl:w-1/2 bg-white flex-1 min-h-screen">
-        <div className="w-full max-w-md flex flex-col justify-center my-auto py-4">
+        <div className="w-full max-w-md flex flex-col justify-center py-4">
           <h1 className="text-3xl font-extrabold mb-6 text-center text-gray-800">
             Dear Student, Welcome!
           </h1>
@@ -305,7 +307,10 @@ const UserLogin = () => {
 
                 if (schoolAdminId) {
                   localStorage.setItem("schoolAdminId", schoolAdminId);
+                } else {
+                  localStorage.removeItem("schoolAdminId");
                 }
+                localStorage.removeItem("user");
 
                 localStorage.setItem("loginTime", Date.now());
 

@@ -194,39 +194,41 @@ const SubscriptionPlans = () => {
 
   return (
     <>
-      <div className="min-h-screen bg-white py-12 px-6">
+      <div className="min-h-screen bg-white py-8 sm:py-12 px-4 sm:px-6 overflow-x-hidden">
         <ToastContainer position="top-center" autoClose={3000} />
 
         {/* Header */}
-        <div className="text-center mb-14 max-w-4xl mx-auto">
-          <p className="text-sm font-semibold text-blue-600 tracking-widest mb-3 uppercase">
+        <div className="text-center mb-10 sm:mb-14 max-w-4xl mx-auto">
+          <p className="text-xs sm:text-sm font-semibold text-blue-600 tracking-widest mb-2 sm:mb-3 uppercase">
             Internship Credit Plans
           </p>
-          <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
+          <h2 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-4 leading-tight">
             Choose the Right Plan for Your Institution
           </h2>
         </div>
 
         {/* Plans Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 max-w-7xl mx-auto">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 sm:gap-6 max-w-7xl mx-auto">
           {plans.map((plan, index) => (
             <div
               key={index}
-              className={`bg-gradient-to-b ${plan.cardBg} border-2 ${plan.borderColor} rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition-all hover:shadow-xl hover:scale-[1.02]`}
+              className={`bg-gradient-to-b ${plan.cardBg} border-2 ${plan.borderColor} rounded-3xl p-5 sm:p-6 flex flex-col justify-between min-w-0 overflow-hidden transition-all hover:shadow-xl hover:scale-[1.02]`}
             >
               {/* Plan Title */}
-              <div className="mb-6">
-                <h3 className={`text-xl sm:text-2xl font-bold ${plan.titleColor} mb-4 sm:mb-6`}>
+              <div className="mb-6 min-w-0">
+                <h3 className={`text-xl sm:text-2xl font-bold ${plan.titleColor} mb-4 sm:mb-6 break-words`}>
                   {plan.title}
                 </h3>
 
                 {/* Price */}
-                <div className="mb-4 min-h-[3.5rem] flex items-center">
+                <div className="mb-4 min-h-[3.5rem] flex items-center min-w-0">
                   <p
-                    className={`font-bold tracking-tight ${plan.priceColor} ${
+                    className={`font-bold tracking-tight break-words max-w-full leading-tight ${plan.priceColor} ${
                       plan.price.length > 5
-                        ? "text-3xl sm:text-4xl"
-                        : "text-4xl sm:text-5xl"
+                        ? "text-2xl sm:text-3xl xl:text-[2rem]"
+                        : plan.price.length === 5
+                        ? "text-3xl sm:text-4xl xl:text-[2.5rem]"
+                        : "text-4xl sm:text-[2.75rem]"
                     }`}
                   >
                     {plan.price}
