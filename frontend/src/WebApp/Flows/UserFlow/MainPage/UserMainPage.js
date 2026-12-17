@@ -34,6 +34,11 @@ const UserMainPageContent = () => {
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const initialSearchParamsRef = useRef(searchParams);
+  const handleSelectTabRef = useRef(handleSelectTab);
+  useEffect(() => {
+    handleSelectTabRef.current = handleSelectTab;
+  }, [handleSelectTab]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -54,9 +59,14 @@ const UserMainPageContent = () => {
   useEffect(() => {
     const fetchUserInfo = async () => {
       try {
-        const incomingToken = searchParams.get("authToken") || searchParams.get("token");
-        const incomingSession = searchParams.get("authSession") || searchParams.get("sessionId");
-        const incomingStudentData = searchParams.get("studentData");
+        const incomingToken =
+          initialSearchParamsRef.current.get("authToken") ||
+          initialSearchParamsRef.current.get("token");
+        const incomingSession =
+          initialSearchParamsRef.current.get("authSession") ||
+          initialSearchParamsRef.current.get("sessionId");
+        const incomingStudentData =
+          initialSearchParamsRef.current.get("studentData");
 
         if (incomingToken) {
           localStorage.setItem("userToken", incomingToken);
@@ -128,9 +138,9 @@ const UserMainPageContent = () => {
           setShowReverifyModal(reverifyRequested);
         }
 
-        const openTab = searchParams.get("openTab");
+        const openTab = initialSearchParamsRef.current.get("openTab");
         if (openTab) {
-          handleSelectTab(openTab);
+          handleSelectTabRef.current(openTab);
         }
       } catch (error) {
         console.error("Failed to fetch user info:", error);

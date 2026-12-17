@@ -1,10 +1,11 @@
 const express = require("express");
 const router  = express.Router();
 const ctrl    = require("../../controllers/SchoolStudentSupportController");
-const { authenticate, authorizeAdmin } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
 
 router.use(authenticate);
 router.use(authorizeAdmin);
+router.use(authorizeAdminRoles("Support Admin"));
 
 router.get("/stats", ctrl.getStats);
 

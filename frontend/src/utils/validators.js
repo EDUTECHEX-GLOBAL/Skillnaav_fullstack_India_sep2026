@@ -70,7 +70,7 @@ export const validateUniversityOrCompanyName = (name) => {
     return "University or Company name must start with a letter.";
   }
 
-  if (!/^[A-Za-z][A-Za-z0-9\s.,'&/()\-]*$/.test(trimmed)) {
+  if (!/^[A-Za-z][A-Za-z0-9\s.,'&/()-]*$/.test(trimmed)) {
     return "University or Company name can only contain letters, numbers, spaces, and basic punctuation (&, ., ,, ', -, /).";
   }
 
@@ -142,7 +142,7 @@ export const validateCompanyName = (name) => {
     return "Company name must start with a letter.";
   }
 
-  if (!/^[A-Za-z][A-Za-z0-9\s.,'&/()\-]*$/.test(trimmed)) {
+  if (!/^[A-Za-z][A-Za-z0-9\s.,'&/()-]*$/.test(trimmed)) {
     return "Company name can only contain letters, numbers, spaces, and basic punctuation (&, ., ,, ', -, /).";
   }
 
@@ -387,45 +387,45 @@ export function getEmailSuggestion(email) {
  * @returns {string} Error message string if invalid, or "" if valid.
  */
 export const validateEmail = (email) => {
-  if (!email || !email.trim()) {
-    return "Email is required.";
+  if (!email || !String(email).trim()) {
+    return "Email is required";
   }
 
-  const cleaned = email.trim().toLowerCase();
+  const cleaned = String(email).trim().toLowerCase();
 
   if (cleaned.length > 254) {
-    return "Email address is too long (maximum 254 characters).";
+    return "Please enter a valid email address";
   }
 
   if (cleaned.includes("..")) {
-    return "Email address cannot contain consecutive dots.";
+    return "Please enter a valid email address";
   }
 
   const atParts = cleaned.split("@");
   if (atParts.length !== 2) {
-    return "Please enter a valid email address with a single @ symbol.";
+    return "Please enter a valid email address";
   }
 
   const [localPart, domain] = atParts;
   if (!localPart || !domain) {
-    return "Please enter both a username and a domain (e.g., name@example.com).";
+    return "Please enter a valid email address";
   }
 
   if (localPart.startsWith(".") || localPart.endsWith(".")) {
-    return "Email username cannot start or end with a dot.";
+    return "Please enter a valid email address";
   }
 
   if (localPart.length > 64) {
-    return "Email username is too long (maximum 64 characters).";
+    return "Please enter a valid email address";
   }
 
   if (domain.startsWith("-") || domain.endsWith("-") || domain.startsWith(".") || domain.endsWith(".")) {
-    return "Invalid domain format.";
+    return "Please enter a valid email address";
   }
 
   const domainParts = domain.split(".");
   if (domainParts.length < 2) {
-    return "Please enter a valid domain (e.g., example.com, example.in, example.org).";
+    return "Please enter a valid email address";
   }
 
   const tld = domainParts[domainParts.length - 1];
@@ -466,7 +466,7 @@ export const validateEmail = (email) => {
 
   // 5. Strict regex check for full email pattern
   if (!EMAIL_REGEX.test(cleaned)) {
-    return "Please enter a valid email address (e.g., name@example.com).";
+    return "Please enter a valid email address";
   }
 
   // 6. Gmail specific length rule (Google enforces 6-30 chars for Gmail usernames)
@@ -493,7 +493,7 @@ export const validateIndianMobile = (phone, required = false) => {
   }
 
   const raw = String(phone).trim();
-  const cleaned = raw.replace(/[\s\-\(\)]/g, "");
+  const cleaned = raw.replace(/[\s()-]/g, "");
 
   // Detect foreign country codes (+ followed by anything other than +91)
   if (cleaned.startsWith("+") && !cleaned.startsWith("+91")) {
@@ -540,7 +540,7 @@ export const validateIndianMobile = (phone, required = false) => {
  */
 export const extractIndianMobileDigits = (phone) => {
   if (!phone) return "";
-  const cleaned = String(phone).trim().replace(/[\s\-\(\)]/g, "");
+  const cleaned = String(phone).trim().replace(/[\s()-]/g, "");
   let digits = cleaned;
   if (digits.startsWith("+91")) {
     digits = digits.slice(3);
@@ -692,7 +692,7 @@ export const validateContactPhone = (phone, country = "India") => {
   if (/[a-zA-Z]/.test(raw)) {
     return "Phone number cannot contain letters.";
   }
-  if (!/^[\d\+\s\-\(\)]+$/.test(raw)) {
+  if (!/^[\d+\s()-]+$/.test(raw)) {
     return "Phone number can only contain digits, spaces, hyphens, and '+' prefix.";
   }
 

@@ -1,10 +1,26 @@
-import React, { createContext, useEffect, useState, useContext } from 'react';
+import React, { createContext, useEffect, useState, useContext, useCallback } from 'react';
 import { useLocation, useNavigate } from "react-router-dom";
+import axios from "../../../../../api/axiosInstance";
+import {
+  resolveAdminRole,
+  getDefaultTabForRole,
+  canAccessTab as canRoleAccessTab,
+} from "../adminPermissions";
 
 const UserHomePageContext = createContext();
 const DEFAULT_TAB = "home";
 const ADMIN_SELECTED_TAB_KEY = "adminSelectedTab";
 const ADMIN_BASE_PATH = "/admin-main-page";
+
+const readStoredAdminInfo = () => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("adminInfo");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 const VALID_TABS = new Set([
   "home",
   "user-management",
@@ -32,6 +48,7 @@ const VALID_TABS = new Set([
   "support-tickets",
   "support-school-students",
   "support-school-admins",
+  "admin-help",
   "notifications",
 ]);
 
@@ -62,6 +79,7 @@ const TAB_ROUTE_SEGMENTS = {
   "support-tickets": "support/students",
   "support-school-students": "support/school-students",
   "support-school-admins": "support/school-admins",
+  "admin-help": "help",
   notifications: "notifications",
 };
 
@@ -91,36 +109,110 @@ const getTabFromPathname = (pathname = "") => {
 export const TabProvider = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const [adminInfo, setAdminInfo] = useState(() => readStoredAdminInfo());
+  const adminRole = resolveAdminRole(adminInfo);
+  const roleDefaultTab = getDefaultTabForRole(adminRole);
+
   const [selectedTab, setSelectedTab] = useState(() => {
-    if (typeof window === "undefined") return DEFAULT_TAB;
+    if (typeof window === "undefined") return roleDefaultTab;
 
     const tabFromPath = getTabFromPathname(window.location.pathname);
-    if (tabFromPath) return tabFromPath;
+    if (tabFromPath && canRoleAccessTab(adminRole, tabFromPath)) {
+      return tabFromPath;
+    }
 
     const savedTab = window.sessionStorage.getItem(ADMIN_SELECTED_TAB_KEY);
-    return VALID_TABS.has(savedTab) ? savedTab : DEFAULT_TAB;
+    if (VALID_TABS.has(savedTab) && canRoleAccessTab(adminRole, savedTab)) {
+      return savedTab;
+    }
+
+    return roleDefaultTab;
   });
   const [savedJobs, setSavedJobs] = useState([]);
   const [applications, setApplications] = useState([]);
 
-  const handleSelectTab = (tab) => {
-    if (!VALID_TABS.has(tab)) return;
+  // Keep admin role & sliding session token synced with backend /api/admin/me
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let isMounted = true;
 
-    setSelectedTab(tab);
+    const syncAdminSession = async () => {
+      const token = window.localStorage.getItem("adminToken");
+      if (!token || token === "null" || token === "undefined") {
+        window.localStorage.removeItem("adminToken");
+        window.localStorage.removeItem("adminInfo");
+        window.sessionStorage.removeItem(ADMIN_SELECTED_TAB_KEY);
+        if (isMounted) navigate("/admin/login", { replace: true });
+        return;
+      }
 
-    const currentPath = normalizePath(location.pathname);
-    const nextPath = TAB_PATHS[tab] || ADMIN_BASE_PATH;
+      try {
+        const { data } = await axios.get("/api/admin/me", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!isMounted || !data) return;
 
-    if (currentPath !== nextPath) {
-      navigate(nextPath);
-    }
-  };
+        if (data.token) {
+          window.localStorage.setItem("adminToken", data.token);
+        }
+        const nextInfo = {
+          id: data.id,
+          name: data.name,
+          email: data.email,
+          isAdmin: Boolean(data.isAdmin),
+          role: data.role || (data.isAdmin ? "Super Admin" : "Support Admin"),
+          pic: data.pic,
+        };
+        window.localStorage.setItem("adminInfo", JSON.stringify(nextInfo));
+        setAdminInfo(nextInfo);
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 401 || err?.response?.data?.code === "ADMIN_ACCOUNT_INACTIVE") {
+          window.localStorage.removeItem("adminToken");
+          window.localStorage.removeItem("adminInfo");
+          window.sessionStorage.removeItem(ADMIN_SELECTED_TAB_KEY);
+          if (isMounted) navigate("/admin/login", { replace: true });
+        }
+      }
+    };
+
+    syncAdminSession();
+    const keepAliveTimer = window.setInterval(syncAdminSession, 10 * 60 * 1000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(keepAliveTimer);
+    };
+  }, [navigate]);
+
+  const canAccessTab = useCallback(
+    (tab) => canRoleAccessTab(adminRole, tab),
+    [adminRole]
+  );
+
+  const handleSelectTab = useCallback(
+    (tab) => {
+      if (!VALID_TABS.has(tab)) return;
+      const targetTab = canRoleAccessTab(adminRole, tab) ? tab : roleDefaultTab;
+
+      setSelectedTab(targetTab);
+
+      const currentPath = normalizePath(location.pathname);
+      const nextPath = TAB_PATHS[targetTab] || ADMIN_BASE_PATH;
+
+      if (currentPath !== nextPath) {
+        navigate(nextPath);
+      }
+    },
+    [adminRole, roleDefaultTab, location.pathname, navigate]
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || !VALID_TABS.has(selectedTab)) return;
+    if (!canRoleAccessTab(adminRole, selectedTab)) return;
 
     window.sessionStorage.setItem(ADMIN_SELECTED_TAB_KEY, selectedTab);
-  }, [selectedTab]);
+  }, [selectedTab, adminRole]);
 
   useEffect(() => {
     const currentPath = normalizePath(location.pathname);
@@ -129,14 +221,24 @@ export const TabProvider = ({ children }) => {
 
     const tabFromPath = getTabFromPathname(currentPath);
 
-    if (tabFromPath) {
+    // Base path (/admin-main-page) or disallowed route redirects to role's landing tab
+    if (currentPath === ADMIN_BASE_PATH && roleDefaultTab !== DEFAULT_TAB) {
+      setSelectedTab(roleDefaultTab);
+      navigate(TAB_PATHS[roleDefaultTab] || ADMIN_BASE_PATH, { replace: true });
+      return;
+    }
+
+    if (tabFromPath && canRoleAccessTab(adminRole, tabFromPath)) {
       setSelectedTab((currentTab) => (currentTab === tabFromPath ? currentTab : tabFromPath));
       return;
     }
 
-    setSelectedTab(DEFAULT_TAB);
-    navigate(ADMIN_BASE_PATH, { replace: true });
-  }, [location.pathname, navigate]);
+    setSelectedTab(roleDefaultTab);
+    const fallbackPath = TAB_PATHS[roleDefaultTab] || ADMIN_BASE_PATH;
+    if (currentPath !== fallbackPath) {
+      navigate(fallbackPath, { replace: true });
+    }
+  }, [location.pathname, navigate, adminRole, roleDefaultTab]);
 
   const saveJob = (job) => {
     setSavedJobs((prevJobs) => {
@@ -165,7 +267,20 @@ export const TabProvider = ({ children }) => {
   };
 
   return (
-    <UserHomePageContext.Provider value={{ selectedTab, handleSelectTab, savedJobs, saveJob, removeJob, applications, applyJob }}>
+    <UserHomePageContext.Provider
+      value={{
+        selectedTab,
+        handleSelectTab,
+        savedJobs,
+        saveJob,
+        removeJob,
+        applications,
+        applyJob,
+        adminInfo,
+        adminRole,
+        canAccessTab,
+      }}
+    >
       {children}
     </UserHomePageContext.Provider>
   );

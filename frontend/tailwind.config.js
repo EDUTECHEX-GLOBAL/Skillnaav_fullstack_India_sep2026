@@ -4,7 +4,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        inter: ["Inter", "sans-serif"],
+        sans: ["Poppins", "sans-serif"],
+        inter: ["Poppins", "sans-serif"],
         poppins: ["Poppins", "sans-serif"],
       },
     },

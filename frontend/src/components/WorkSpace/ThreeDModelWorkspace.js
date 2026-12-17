@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import axios from "../../api/axiosInstance";
 import ThreeDViewport from "./ThreeDViewport";
+import { WorkspaceFilePreviewModal } from "./TaskDocumentsSection";
 import { formatDueDateTime, getLatestSnapshotNote, isAssignmentPastDue, syncStudentActivity } from "./activitySync";
 import {
   DEFAULT_FEATURE_PRESETS,
@@ -14,13 +15,6 @@ import { getToolMeta } from "./toolCatalog";
 
 const getStudentToken = () =>
   localStorage.getItem("userToken") || sessionStorage.getItem("userToken") || "";
-
-const resolveFileUrl = (url = "") => {
-  if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  const base = (process.env.REACT_APP_API_BASE || "").replace(/\/+$/, "");
-  return `${base}${url.startsWith("/") ? url : `/${url}`}`;
-};
 
 /**
  * Interactive 2D Sketch Profile Editor (click grid or edit vertices) for Extrude features
@@ -169,7 +163,6 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
   const [externalStlFile, setExternalStlFile] = useState(null);
   const [externalStepFile, setExternalStepFile] = useState(null);
   const [externalNativeFile, setExternalNativeFile] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
   const [embedCheck, setEmbedCheck] = useState({
@@ -178,6 +171,7 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
     reason: "",
   });
   const [forceIframe, setForceIframe] = useState(false);
+  const [starterPreviewItem, setStarterPreviewItem] = useState(null);
 
   // Evaluate parametric feature tree into CSG mesh + live metrics ONLY when using built-in 3D CAD
   const { geometry, metrics } = useMemo(() => {
@@ -343,29 +337,6 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
   };
 
   const isSandboxMode = !assignment?._id;
-
-  const handleSaveProgress = async () => {
-    if (isSandboxMode) {
-      toast.info("Practice Sandbox mode: export .STL locally, or open a partner-assigned task to save snapshots to the server.");
-      return;
-    }
-    try {
-      setSaving(true);
-      const token = getStudentToken();
-      const fd = buildSubmissionFormData(false);
-      const res = await axios.post(`/api/cad/submissions/${assignment._id}/save`, fd, token ? {
-        headers: { Authorization: `Bearer ${token}` },
-      } : {});
-      setSubmissionState(res.data.submission);
-      toast.success(`Saved snapshot v${res.data.submission?.versions?.length || 1}`);
-      onUpdated && onUpdated(res.data.submission);
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save CAD progress");
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const pastDue = isAssignmentPastDue(assignment);
 
   const handleSubmitFinal = async () => {
@@ -571,15 +542,14 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-blue-900">Starter Files:</span>
               {assignment.starterFiles.map((f) => (
-                <a
+                <button
                   key={f._id || f.fileName}
-                  href={resolveFileUrl(f.fileUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                  type="button"
+                  onClick={() => setStarterPreviewItem({ file: f, isStarter: true })}
+                  className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
                 >
-                  ⬇ {f.fileName}
-                </a>
+                  📄 {f.fileName}
+                </button>
               ))}
             </div>
           )}
@@ -1096,11 +1066,11 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Attach Native (.FCStd / .scad)
+                  Attach Native / Document (.FCStd / .scad / .pdf / .docx)
                 </label>
                 <input
                   type="file"
-                  accept=".fcstd,.scad,.py,.json"
+                  accept=".fcstd,.scad,.py,.json,.pdf,.doc,.docx,.txt,.csv,.xlsx,.png,.jpg,.jpeg,.zip"
                   onChange={(e) => setExternalNativeFile(e.target.files?.[0] || null)}
                   className="w-full text-xs"
                 />
@@ -1205,6 +1175,16 @@ const ThreeDModelWorkspace = ({ assignment, initialSubmission, cadConfig, onBack
           )}
         </div>
       </div>
+
+      {starterPreviewItem && (
+        <WorkspaceFilePreviewModal
+          previewItem={starterPreviewItem}
+          assignmentId={assignment?._id}
+          submissionId={submissionState?._id || ""}
+          role="student"
+          onClose={() => setStarterPreviewItem(null)}
+        />
+      )}
     </div>
   );
 };

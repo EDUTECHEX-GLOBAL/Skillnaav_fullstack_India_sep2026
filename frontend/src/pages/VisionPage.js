@@ -32,7 +32,7 @@ const VisionPage = () => {
   }, [edutechexData, dispatch]);
 
   return (
-    <div className="font-inter">
+    <div className="font-poppins">
       <Helmet>
         <title>Our Vision - EDUTECHEX</title>
 

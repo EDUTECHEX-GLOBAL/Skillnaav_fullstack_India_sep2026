@@ -1,13 +1,24 @@
 /* ── Font imports MUST come before @tailwind directives ─────────────────────── */
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
-
-/* Poppins is loaded via Google Fonts in public/index.html — see instructions below */
+@import "@fontsource/poppins/400.css";
+@import "@fontsource/poppins/500.css";
+@import "@fontsource/poppins/600.css";
+@import "@fontsource/poppins/700.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Poppins', sans-serif;
+  }
+}
 
 /* ── Global input / textarea defaults ───────────────────────────────────────── */
 input:not(.input-reset):not([class*="Mui"]):not([class*="mui"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="color"]),

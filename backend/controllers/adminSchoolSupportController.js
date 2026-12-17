@@ -5,7 +5,7 @@
 // KEY FILTER: { isSchoolTicket: true, raisedBySchoolAdmin: true }
 
 const Ticket              = require("../models/Ticket");
-const { Message, decryptMessages }         = require("../models/Message");   // ← FIXED: destructured
+const { Message, decryptMessages, decryptMessage } = require("../models/Message"); // ← FIXED: destructured
 const mongoose            = require("mongoose");
 const { upload }          = require("../middlewares/uploadMiddleware");
 
@@ -26,13 +26,24 @@ const toSchool = (io, school,   ev, d) => {
 const safe = (msg) => {
   if (!msg) return msg;
   const obj = typeof msg.toObject === "function" ? msg.toObject() : { ...msg };
-  return {
-    ...obj,
-    attachments: (obj.attachments || []).map((att) => {
+  decryptMessage(obj);
+  const stripAtts = (list) =>
+    (list || []).map((att) => {
       const { data: _omit, ...meta } = att;
       if (meta._id) meta._id = meta._id.toString();
       return meta;
-    }),
+    });
+  return {
+    ...obj,
+    attachments: stripAtts(obj.attachments),
+    ...(obj.replyTo && typeof obj.replyTo === "object"
+      ? {
+          replyTo: {
+            ...obj.replyTo,
+            attachments: stripAtts(obj.replyTo.attachments),
+          },
+        }
+      : {}),
   };
 };
 
@@ -154,14 +165,11 @@ exports.getMessages = async (req, res) => {
     const ticket = await Ticket.findOne({ _id: req.params.ticketId, ...BASE });
     if (!ticket) return res.status(403).json({ message: "Access denied" });
 
-    const raw = await Message.find({ ticketId: req.params.ticketId }).sort({ createdAt: 1 }).lean();
-    const messages = decryptMessages(raw).map(msg => ({
-      ...msg,
-      attachments: (msg.attachments || []).map(({ data: _omit, ...meta }) => ({
-        ...meta,
-        _id: meta._id ? meta._id.toString() : meta._id,
-      })),
-    }));
+    const raw = await Message.find({ ticketId: req.params.ticketId })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
+    const messages = decryptMessages(raw).map((msg) => safe(msg));
 
     const result = await Message.updateMany(
       { ticketId: req.params.ticketId, senderRole: "school-admin", read: false },
@@ -209,9 +217,13 @@ exports.sendMessage = async (req, res) => {
       senderRole: "admin",
       text:       text?.trim() || "",
       attachments,
-      replyTo:    replyTo || null,
+      replyTo:    replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : null,
       read:       false,
     });
+
+    if (doc.replyTo) {
+      await doc.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
 
     const safeMsg = safe(doc);
 

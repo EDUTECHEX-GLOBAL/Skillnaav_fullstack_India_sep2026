@@ -30,6 +30,7 @@ const AdminDatePicker = ({
   includeTime = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
   const containerRef = useRef(null);
   const popupRef = useRef(null);
 
@@ -73,14 +74,41 @@ const AdminDatePicker = ({
     }
   }, [selectedDate]);
 
-  // Ensure open dropdown stays visible inside scrollable modals/containers
+  // Auto-flip upward if insufficient space below, and keep popup visible inside scroll containers
   useEffect(() => {
     if (!isOpen) return undefined;
+
+    const containerEl = containerRef.current;
+    if (containerEl) {
+      const rect = containerEl.getBoundingClientRect();
+      const estimatedHeight = includeTime ? 360 : 310;
+
+      let scrollParent = containerEl.parentElement;
+      while (scrollParent && scrollParent !== document.body) {
+        const style = window.getComputedStyle(scrollParent);
+        if (/(auto|scroll)/.test(style.overflowY)) break;
+        scrollParent = scrollParent.parentElement;
+      }
+
+      const boundsTop =
+        scrollParent && scrollParent !== document.body
+          ? Math.max(0, scrollParent.getBoundingClientRect().top)
+          : 0;
+      const boundsBottom =
+        scrollParent && scrollParent !== document.body
+          ? Math.min(window.innerHeight, scrollParent.getBoundingClientRect().bottom)
+          : window.innerHeight;
+
+      const spaceBelow = boundsBottom - rect.bottom;
+      const spaceAbove = rect.top - boundsTop;
+      setOpenUpward(spaceBelow < estimatedHeight && spaceAbove > spaceBelow);
+    }
+
     const rafId = requestAnimationFrame(() => {
       popupRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [isOpen]);
+  }, [isOpen, includeTime]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -278,7 +306,9 @@ const AdminDatePicker = ({
       {isOpen && (
         <div
           ref={popupRef}
-          className={`absolute top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden p-3 font-poppins animate-in fade-in zoom-in-95 duration-100 box-border ${
+          className={`absolute ${
+            openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          } bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden p-2.5 sm:p-3 font-poppins animate-in fade-in zoom-in-95 duration-100 box-border ${
             popupAlign === "right"
               ? "right-0 w-[260px] max-w-[calc(100vw-2rem)]"
               : popupAlign === "left"
@@ -323,7 +353,7 @@ const AdminDatePicker = ({
           </div>
 
           {/* Days Grid */}
-          <div className="grid grid-cols-7 gap-1 text-center">
+          <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center">
             {calendarDays.map((d, index) => {
               const selected = isSelected(d.year, d.month, d.day);
               const today = isToday(d.year, d.month, d.day);
@@ -333,7 +363,7 @@ const AdminDatePicker = ({
                   key={`${d.year}-${d.month}-${d.day}-${index}`}
                   type="button"
                   onClick={(e) => handleSelectDay(d.year, d.month, d.day, e)}
-                  className={`h-7 w-full rounded-md text-xs transition-colors flex items-center justify-center cursor-pointer select-none ${
+                  className={`h-7 w-full min-w-0 rounded-md text-xs transition-colors flex items-center justify-center cursor-pointer select-none ${
                     selected
                       ? "bg-blue-600 text-white font-bold shadow-xs"
                       : today
@@ -351,7 +381,7 @@ const AdminDatePicker = ({
 
           {/* Compact Inline Time Picker (for datetime fields without widening popup) */}
           {includeTime && (
-            <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-100 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-100 px-1">
               <span className="text-[11px] font-semibold text-slate-600">Time</span>
               <div className="flex items-center gap-1">
                 <select

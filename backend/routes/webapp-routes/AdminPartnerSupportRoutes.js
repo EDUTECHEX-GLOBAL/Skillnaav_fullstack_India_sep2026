@@ -11,7 +11,7 @@ const express = require('express');
 const router  = express.Router();
 
 const ctrl = require('../../controllers/AdminPartnerSupportController');
-const { authenticate, authorizeAdmin } = require('../../middlewares/authMiddleware');
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require('../../middlewares/authMiddleware');
 const multer = require('multer');
 
 // Use memoryStorage so files land in req.files[i].buffer
@@ -41,6 +41,7 @@ router.use((req, _res, next) => {
 // All routes require admin JWT
 router.use(authenticate);
 router.use(authorizeAdmin);
+router.use(authorizeAdminRoles("Support Admin"));
 
 // ── Stats & Partners ──────────────────────────────────────────────────────────
 router.get('/stats',    ctrl.getStats);

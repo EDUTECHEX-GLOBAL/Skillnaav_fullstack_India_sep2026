@@ -175,7 +175,7 @@ export const isValidCity = (city) => {
   const trimmed = city.trim();
   if (!trimmed) return true; // optional if empty
   // Letters (including accented), spaces, hyphens, periods, apostrophes. No numbers.
-  const cityRegex = /^[a-zA-Z\u00C0-\u024F\s.'\-]{2,60}$/;
+  const cityRegex = /^[a-zA-Z\u00C0-\u024F\s.'-]{2,60}$/;
   return cityRegex.test(trimmed) && !/\d/.test(trimmed);
 };
 
@@ -185,7 +185,7 @@ export const getCityError = (city) => {
   if (/\d/.test(trimmed)) {
     return "City name cannot contain numbers. Please enter text only (e.g., Mumbai, Bengaluru, Delhi).";
   }
-  if (!/^[a-zA-Z\u00C0-\u024F\s.'\-]{2,60}$/.test(trimmed)) {
+  if (!/^[a-zA-Z\u00C0-\u024F\s.'-]{2,60}$/.test(trimmed)) {
     return "Please enter a valid city name (letters only, min 2 characters).";
   }
   return null;

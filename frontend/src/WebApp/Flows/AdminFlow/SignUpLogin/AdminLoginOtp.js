@@ -25,6 +25,11 @@ const AdminLoginOtp = () => {
     return params.get("email") || "";
   }, [location.search]);
 
+  const rememberMe = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("rememberMe") === "1";
+  }, [location.search]);
+
   //Add this cooldown for resend otp - 18-08-2026
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -80,9 +85,12 @@ const AdminLoginOtp = () => {
       const { data } = await axios.post("/api/admin/verify-login-otp", {
         email,
         otp: values.otp,
+        rememberMe,
       });
 
       // ✅ Store token and admin info (same as AdminLogin.js)
+      const resolvedRole =
+        data.role || (data.isAdmin ? "Super Admin" : "Support Admin");
       localStorage.setItem("adminToken", data.token);
       localStorage.setItem(
         "adminInfo",
@@ -90,10 +98,12 @@ const AdminLoginOtp = () => {
           id: data.id,
           name: data.name,
           email: data.email,
-          isAdmin: data.isAdmin,
+          isAdmin: Boolean(data.isAdmin),
+          role: resolvedRole,
           pic: data.pic,
         }),
       );
+      sessionStorage.removeItem("adminSelectedTab");
 
       navigate("/admin-main-page");
     } catch (err) {

@@ -7,7 +7,7 @@ const Userwebapp = require("../models/webapp-models/userModel");
 const IssuedCertificate = require("../models/webapp-models/issuedCertificateModel");
 const Internship = require("../models/webapp-models/internshipPostModel");
 const Notification = require("../models/webapp-models/NotificationModel");
-const { generateAndUploadCertificate } = require("../services/certificateGenerator");
+const { generateAndUploadCertificate, buildCertificateEmailHtml } = require("../services/certificateGenerator");
 const notifyUser = require("../utils/notifyUser");
 const moment = require("moment");
 
@@ -695,30 +695,14 @@ const getMyAttendance = async (req, res) => {
           issuedCert = newCert.toObject();
 
           if (studentUser.email) {
-            const verifyUrl = `${process.env.FRONTEND_URL || "https://www.edutechex.com"}/verify/${certData.certificateId}`;
             const subject = `Your Internship Certificate is Ready — ${internship.jobTitle || "Internship"}`;
-            const emailHtml = `
-              <div style="text-align: left; line-height: 1.6;">
-                <h2 style="color: #4f46e5; margin-top: 0; font-size: 20px;">🎉 Congratulations, ${studentUser.name || "Student"}!</h2>
-                <p style="margin: 12px 0; color: #374151; font-size: 15px;">
-                  You have successfully completed your internship: <strong>${internship.jobTitle || "Internship"}</strong> at <strong>${internship.companyName || "Company"}</strong>.
-                </p>
-                <p style="margin: 12px 0; color: #374151; font-size: 15px;">
-                  Your internship completion certificate has been officially issued and verified.
-                </p>
-                <div style="text-align: center; margin: 25px 0;">
-                  <a href="${certData.pdfUrl}" target="_blank" style="background-color: #4f46e5; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; display: inline-block;">
-                    Download Certificate (PDF)
-                  </a>
-                </div>
-                <p style="margin: 12px 0; font-size: 13px; color: #6b7280;">
-                  Verify Certificate: <a href="${verifyUrl}" style="color: #4f46e5; word-break: break-all;">${verifyUrl}</a>
-                </p>
-                <p style="margin: 12px 0 0; color: #4b5563; font-size: 14px;">
-                  Best regards,<br/><strong>The Edutechex Team</strong>
-                </p>
-              </div>
-            `;
+            const emailHtml = buildCertificateEmailHtml({
+              studentName: studentUser.name,
+              internshipTitle: internship.jobTitle,
+              companyName: internship.companyName,
+              pdfUrl: certData.pdfUrl,
+              certificateId: certData.certificateId,
+            });
             notifyUser(studentUser.email, subject, emailHtml).catch((err) => console.error("Email failed:", err.message));
           }
 

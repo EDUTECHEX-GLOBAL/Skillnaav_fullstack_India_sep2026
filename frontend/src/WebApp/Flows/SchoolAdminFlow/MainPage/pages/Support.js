@@ -49,6 +49,11 @@ import {
 import axios from "axios";
 import io from "socket.io-client";
 import logo from "../../../../../assets/Edutech-logo.png";
+import CompactSelect from "../../../../../components/CompactSelect";
+import {
+  formatSupportMessageText,
+  resolveReplyTarget,
+} from "../../../../../utils/formatSupportMessageText";
 
 const BASE_URL = process.env.REACT_APP_API_BASE || "http://localhost:5000";
 const STUDENT_API = `${BASE_URL}/api/support/school-admin`;
@@ -305,14 +310,18 @@ const AttachmentChip = ({ att, onDownload, sending, baseApi }) => {
   );
 };
 
-const downloadAttachment = async (att, baseApi, token) => {
+const downloadAttachment = async (att, baseApi, token, onError) => {
+  const notifyError = (msg) => {
+    if (typeof onError === "function") onError(msg);
+    else console.error(msg);
+  };
   if (!token) {
-    alert("Not authenticated.");
+    notifyError("Not authenticated. Please log in again.");
     return;
   }
   const url = buildAttachmentUrl(att, baseApi);
   if (!url) {
-    alert("File not available — attachment ID is missing.");
+    notifyError("File not available — attachment ID is missing.");
     return;
   }
   try {
@@ -349,7 +358,7 @@ const downloadAttachment = async (att, baseApi, token) => {
     } else if (err?.response?.data?.message) {
       msg = err.response.data.message;
     }
-    alert("Download failed: " + msg);
+    notifyError("Download failed: " + msg);
   }
 };
 
@@ -511,11 +520,26 @@ const DeleteTicketModal = ({
   );
 };
 
+const formatReplyPreview = (reply, allMessages = []) => {
+  if (!reply) return "";
+  const resolved = resolveReplyTarget(reply, allMessages);
+  const txt = formatSupportMessageText(resolved?.text || "").trim();
+  if (txt) {
+    return txt.length > 50 ? `${txt.slice(0, 50)}…` : txt;
+  }
+  const atts = resolved?.attachments || [];
+  if (atts.length > 0) {
+    return `📎 ${atts[0]?.filename || atts[0]?.name || "Attachment"}`;
+  }
+  return "Replied message";
+};
+
 // ─── Chat Bubble ──────────────────────────────────────────────────────────────
 const ChatBubble = ({
   msg,
   user,
   selectedTicket,
+  allMessages = [],
   onReply,
   onDelete,
   deletingMessage,
@@ -603,10 +627,10 @@ const ChatBubble = ({
         >
           {msg.replyTo && (
             <div
-              className="mb-1.5 p-1.5 border-l-2 border-white/50 pl-2 bg-white/10 rounded opacity-80"
+              className="mb-1.5 p-1.5 border-l-2 border-white/60 pl-2 bg-white/15 rounded text-white/95 break-words"
               style={{ fontSize: "0.68rem" }}
             >
-              {msg.replyTo.text?.substring(0, 50)}…
+              {formatReplyPreview(msg.replyTo, allMessages)}
             </div>
           )}
           {showText ? (
@@ -1375,7 +1399,7 @@ const SchoolAdminSupport = () => {
       });
       if (selTicket?._id === ticketToDelete._id) setSelTicket(null);
     } catch (err) {
-      alert("Failed: " + (err?.message || "Unknown error"));
+      showAlert("Delete Failed", err?.message || "Unknown error", "error");
     } finally {
       setDeletingTicket(null);
       setTicketToDelete(null);
@@ -1390,7 +1414,7 @@ const SchoolAdminSupport = () => {
     try {
       const token = getToken();
       if (!token) {
-        alert("Please login again");
+        showAlert("Authentication Required", "Please login again.", "error");
         return;
       }
       await axios.delete(`${OWN_API}/ticket/${ticketToDelete._id}`, {
@@ -1405,9 +1429,10 @@ const SchoolAdminSupport = () => {
       if (selTicket?._id === ticketToDelete._id) setSelTicket(null);
       loadOwnStats();
     } catch (err) {
-      alert(
-        "Failed to delete: " +
-          (err?.response?.data?.message || err?.message || "Unknown error"),
+      showAlert(
+        "Delete Failed",
+        err?.response?.data?.message || err?.message || "Unknown error",
+        "error",
       );
     } finally {
       setDeletingTicket(null);
@@ -1424,14 +1449,14 @@ const SchoolAdminSupport = () => {
     const picked = Array.from(e.target.files || []);
     if (!picked.length) return;
     if (attsRef.current.length + picked.length > 10) {
-      alert("Maximum 10 files per message.");
+      showAlert("Attachment Limit", "Maximum 10 files per message.", "error");
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
     const MAX = 10 * 1024 * 1024;
     for (const f of picked) {
       if (f.size > MAX) {
-        alert(`"${f.name}" exceeds 10 MB.`);
+        showAlert("File Too Large", `"${f.name}" exceeds 10 MB.`, "error");
         if (fileRef.current) fileRef.current.value = "";
         return;
       }
@@ -1449,7 +1474,7 @@ const SchoolAdminSupport = () => {
       return updated;
     });
     if (fileRef.current) fileRef.current.value = "";
-  }, []);
+  }, [showAlert]);
 
   const removeAtt = useCallback((id) => {
     setAtts((prev) => {
@@ -1464,14 +1489,14 @@ const SchoolAdminSupport = () => {
     const picked = Array.from(e.target.files || []);
     if (!picked.length) return;
     if (raiseAttsRef.current.length + picked.length > 10) {
-      alert("Maximum 10 files per message.");
+      showAlert("Attachment Limit", "Maximum 10 files per message.", "error");
       if (raiseFileRef.current) raiseFileRef.current.value = "";
       return;
     }
     const MAX = 10 * 1024 * 1024;
     for (const f of picked) {
       if (f.size > MAX) {
-        alert(`"${f.name}" exceeds 10 MB.`);
+        showAlert("File Too Large", `"${f.name}" exceeds 10 MB.`, "error");
         if (raiseFileRef.current) raiseFileRef.current.value = "";
         return;
       }
@@ -1489,7 +1514,7 @@ const SchoolAdminSupport = () => {
       return updated;
     });
     if (raiseFileRef.current) raiseFileRef.current.value = "";
-  }, []);
+  }, [showAlert]);
 
   const removeRaiseAtt = useCallback((id) => {
     setRaiseAtts((prev) => {
@@ -1564,7 +1589,13 @@ const SchoolAdminSupport = () => {
       const res = await axios.post(`${base}/message/${selTicket._id}`, fd, {
         headers: { Authorization: `Bearer ${getToken()}` },
       });
-      const serverMsg = res.data.message;
+      const rawServerMsg = res.data.message;
+      const serverMsg =
+        rawServerMsg &&
+        savedReply &&
+        (!rawServerMsg.replyTo || typeof rawServerMsg.replyTo === "string")
+          ? { ...rawServerMsg, replyTo: savedReply }
+          : rawServerMsg;
       setMessages((p) => ({
         ...p,
         [selTicket._id]: dedupMessages(
@@ -1582,7 +1613,11 @@ const SchoolAdminSupport = () => {
           (m) => m._id !== tempId,
         ),
       }));
-      alert("Send failed: " + (err.response?.data?.message || err.message));
+      showAlert(
+        "Send Failed",
+        err.response?.data?.message || err.message || "Failed to send message.",
+        "error",
+      );
     } finally {
       setSending(false);
     }
@@ -1595,6 +1630,7 @@ const SchoolAdminSupport = () => {
     scrollDown,
     isOwn,
     isTicketClosed,
+    showAlert,
   ]);
 
   const handleDownload = useCallback(
@@ -1602,9 +1638,11 @@ const SchoolAdminSupport = () => {
       const token = getToken();
       const baseApi =
         api || (selRef.current ? baseFor(selRef.current._id) : STUDENT_API);
-      await downloadAttachment(att, baseApi, token);
+      await downloadAttachment(att, baseApi, token, (msg) =>
+        showAlert("Download Failed", msg, "error"),
+      );
     },
-    [baseFor],
+    [baseFor, showAlert],
   );
 
   const handleStatusChange = useCallback(
@@ -1631,15 +1669,15 @@ const SchoolAdminSupport = () => {
             ]),
           }));
       } catch {
-        alert("Failed to update status");
+        showAlert("Update Failed", "Failed to update ticket status.", "error");
       }
     },
-    [baseFor, hdrs],
+    [baseFor, hdrs, showAlert],
   );
 
   const handleEscalate = useCallback(async () => {
     if (!selTicket || !escReason.trim()) {
-      alert("Enter a reason");
+      showAlert("Reason Required", "Please enter a reason to escalate.", "error");
       return;
     }
     setEscalating(true);
@@ -1672,13 +1710,21 @@ const SchoolAdminSupport = () => {
         }));
       setShowEsc(false);
       setEscReason("");
-      alert("✅ Escalated successfully");
+      showAlert(
+        "Escalated Successfully",
+        "This ticket has been escalated to the Main Admin.",
+        "success",
+      );
     } catch (err) {
-      alert("Failed: " + (err.response?.data?.message || err.message));
+      showAlert(
+        "Escalation Failed",
+        err.response?.data?.message || err.message || "Failed to escalate ticket.",
+        "error",
+      );
     } finally {
       setEscalating(false);
     }
-  }, [selTicket, escReason, hdrs]);
+  }, [selTicket, escReason, hdrs, showAlert]);
 
   // ✅ UPDATED: handleRaiseIssue now sends files via FormData
   const handleRaiseIssue = useCallback(async () => {
@@ -1758,12 +1804,12 @@ const SchoolAdminSupport = () => {
             ),
           }));
       } catch {
-        alert("Failed to delete");
+        showAlert("Delete Failed", "Failed to delete message.", "error");
       } finally {
         setDelMsg(null);
       }
     },
-    [selTicket, baseFor, hdrs],
+    [selTicket, baseFor, hdrs, showAlert],
   );
 
   // ── Derived ────────────────────────────────────────────────────────────────
@@ -1845,7 +1891,6 @@ const SchoolAdminSupport = () => {
   const pBg = isOwn
     ? "from-purple-600 to-indigo-600"
     : "from-indigo-600 to-blue-600";
-  const pRing = isOwn ? "focus:ring-purple-500" : "focus:ring-indigo-500";
   const badge = isOwn ? "bg-purple-600" : "bg-indigo-600";
   const aCol = isOwn ? "#7c3aed" : "#4f46e5";
 
@@ -2218,12 +2263,13 @@ const SchoolAdminSupport = () => {
             <>
               {/* Chat Header */}
               <div
-                className={`p-3 border-b border-gray-200 flex-shrink-0 ${selTicket.escalated ? "bg-gradient-to-r from-orange-50 to-red-50" : isOwn ? "bg-gradient-to-r from-purple-50 to-indigo-50" : "bg-gradient-to-r from-indigo-50 to-blue-50"}`}
+                className={`px-3 py-2.5 sm:p-3 border-b border-gray-200 flex-shrink-0 ${selTicket.escalated ? "bg-gradient-to-r from-orange-50 to-red-50" : isOwn ? "bg-gradient-to-r from-purple-50 to-indigo-50" : "bg-gradient-to-r from-indigo-50 to-blue-50"}`}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-2.5">
+                <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">
                     <button
-                      className="lg:hidden p-2 -ml-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-full transition-colors"
+                      type="button"
+                      className="lg:hidden p-1.5 sm:p-2 -ml-1.5 sm:-ml-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-full transition-colors flex-shrink-0"
                       onClick={() => setMobilePanel("list")}
                     >
                       <FaArrowLeft className="w-4 h-4" />
@@ -2242,18 +2288,20 @@ const SchoolAdminSupport = () => {
                         </span>
                       )}
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-medium text-gray-400">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 mb-1 min-w-0">
+                        <span className="text-xs font-medium text-gray-400 flex-shrink-0">
                           #{selTicket._id?.slice(-6)}
                         </span>
-                        <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
-                          {isOwn
-                            ? selTicket.subject || "My Issue"
-                            : selTicket.studentName || "Unknown"}
+                        <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5 min-w-0 max-w-full">
+                          <span className="truncate">
+                            {isOwn
+                              ? selTicket.subject || "My Issue"
+                              : selTicket.studentName || "Unknown"}
+                          </span>
                           {selTicket.escalated && (
                             <span
-                              className="text-white bg-orange-500 px-1.5 py-0.5 rounded-full flex items-center gap-0.5"
+                              className="text-white bg-orange-500 px-1.5 py-0.5 rounded-full flex items-center gap-0.5 flex-shrink-0 whitespace-nowrap"
                               style={{ fontSize: "0.65rem" }}
                             >
                               <FaFlag className="w-2.5 h-2.5" />
@@ -2262,7 +2310,7 @@ const SchoolAdminSupport = () => {
                           )}
                         </h3>
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5">
+                      <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 mt-0.5">
                         {isOwn ? (
                           <span
                             className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${statColor(selTicket.status)}`}
@@ -2275,7 +2323,7 @@ const SchoolAdminSupport = () => {
                             onChange={(e) =>
                               handleStatusChange(selTicket._id, e.target.value)
                             }
-                            className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border focus:ring-2 focus:ring-indigo-500 cursor-pointer ${statColor(selTicket.status)}`}
+                            className={`text-[11px] font-semibold px-2 sm:px-2.5 py-0.5 rounded-full border focus:ring-2 focus:ring-indigo-500 cursor-pointer ${statColor(selTicket.status)}`}
                           >
                             <option value="open">Open</option>
                             <option value="in-progress">In Progress</option>
@@ -2284,45 +2332,48 @@ const SchoolAdminSupport = () => {
                           </select>
                         )}
                         <span
-                          className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${priColor(selTicket.priority)}`}
+                          className={`text-[11px] font-semibold px-2 sm:px-2.5 py-0.5 rounded-full border ${priColor(selTicket.priority)}`}
                         >
                           {selTicket.priority || "Normal"}
                         </span>
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-end space-x-1.5">
+                  <div className="flex items-center justify-end gap-1 sm:gap-1.5 flex-shrink-0 ml-auto">
                     <button
+                      type="button"
                       onClick={() => {
                         if (window.innerWidth < 1024) setMobilePanel("detail");
                         else setShowDetails((prev) => !prev);
                       }}
-                      className={`p-2 rounded-lg transition-colors ${showDetails ? "text-indigo-600 bg-indigo-50" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"}`}
+                      className={`p-1.5 sm:p-2 rounded-lg transition-colors flex-shrink-0 ${showDetails ? "text-indigo-600 bg-indigo-50" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"}`}
                       title="Toggle Ticket Details"
                     >
-                      <FaTag className="w-4 h-4" />
+                      <FaTag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         setSelTicket(null);
                         setMobilePanel("list");
                       }}
-                      className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors mr-1"
+                      className="p-1.5 sm:p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors flex-shrink-0"
                       title="Close Ticket"
                     >
-                      <FaTimes className="w-4 h-4" />
+                      <FaTimes className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </button>
                     {!isOwn && !selTicket.escalated && (
                       <button
+                        type="button"
                         onClick={() => setShowEsc(true)}
-                        className="px-2.5 py-1 bg-orange-500 text-white rounded-lg text-xs hover:bg-orange-600 flex items-center"
+                        className="px-2 py-1 sm:px-2.5 bg-orange-500 text-white rounded-lg text-[11px] sm:text-xs font-medium hover:bg-orange-600 flex items-center whitespace-nowrap flex-shrink-0"
                       >
                         <FaFlag className="mr-1 w-2.5 h-2.5" />
                         Escalate
                       </button>
                     )}
                     {!isOwn && selTicket.escalated && (
-                      <span className="px-2.5 py-1 bg-orange-100 text-orange-700 rounded-lg text-xs font-medium flex items-center border border-orange-200">
+                      <span className="px-2 py-1 sm:px-2.5 bg-orange-100 text-orange-700 rounded-lg text-[11px] sm:text-xs font-medium flex items-center border border-orange-200 whitespace-nowrap flex-shrink-0">
                         <FaFlag className="mr-1 w-2.5 h-2.5" />
                         Escalated
                       </span>
@@ -2358,6 +2409,7 @@ const SchoolAdminSupport = () => {
                         msg={msg}
                         user={user}
                         selectedTicket={selTicket}
+                        allMessages={messages[selTicket._id] || []}
                         onReply={setReplyTo}
                         onDelete={handleDelete}
                         deletingMessage={deletingMsg}
@@ -2378,7 +2430,7 @@ const SchoolAdminSupport = () => {
                     <div className="px-3 py-1.5 bg-indigo-50 border-t border-indigo-100 flex items-center justify-between">
                       <div className="flex items-center text-xs text-indigo-700 gap-1.5">
                         <FaReply className="w-3 h-3" />
-                        Replying: "{replyTo.text?.substring(0, 50)}…"
+                        Replying: "{formatReplyPreview(replyTo)}"
                       </div>
                       <button
                         onClick={() => setReplyTo(null)}
@@ -2940,45 +2992,71 @@ const SchoolAdminSupport = () => {
             </button>
           </div>
 
-          <div className="flex-1 px-6 py-6 space-y-6 overflow-y-auto">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
+          <div className="flex-1 px-4 sm:px-6 py-5 sm:py-6 space-y-6 overflow-y-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="min-w-0">
                 <label className="block text-sm font-semibold text-gray-700 mb-2">
                   Category <span className="text-red-500">*</span>
                 </label>
-                <select
+                <CompactSelect
+                  ariaLabel="Category"
                   value={raiseData.category}
-                  onChange={(e) =>
-                    setRaiseData({ ...raiseData, category: e.target.value })
+                  onChange={(val) =>
+                    setRaiseData((prev) => ({ ...prev, category: val }))
                   }
-                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
-                >
-                  <option value="">Select Category</option>
-                  {SCHOOL_ADMIN_CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Select Category" },
+                    ...SCHOOL_ADMIN_CATEGORIES.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                    })),
+                  ]}
+                  accent="#7c3aed"
+                  buttonStyle={{
+                    border: "1px solid #d1d5db",
+                    borderRadius: 12,
+                    padding: "11px 14px",
+                    fontSize: "0.875rem",
+                    background: "#ffffff",
+                    color: raiseData.category ? "#111827" : "#6b7280",
+                  }}
+                  menuStyle={{
+                    borderRadius: 12,
+                    borderColor: "#e5e7eb",
+                  }}
+                />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-sm font-semibold text-gray-700 mb-2">
                   Priority <span className="text-red-500">*</span>
                 </label>
-                <select
+                <CompactSelect
+                  ariaLabel="Priority"
                   value={raiseData.priority}
-                  onChange={(e) =>
-                    setRaiseData({ ...raiseData, priority: e.target.value })
+                  onChange={(val) =>
+                    setRaiseData((prev) => ({ ...prev, priority: val }))
                   }
-                  className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
-                >
-                  <option value="">Select Priority</option>
-                  {PRIORITIES.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: "Select Priority" },
+                    ...PRIORITIES.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                    })),
+                  ]}
+                  accent="#7c3aed"
+                  buttonStyle={{
+                    border: "1px solid #d1d5db",
+                    borderRadius: 12,
+                    padding: "11px 14px",
+                    fontSize: "0.875rem",
+                    background: "#ffffff",
+                    color: raiseData.priority ? "#111827" : "#6b7280",
+                  }}
+                  menuStyle={{
+                    borderRadius: 12,
+                    borderColor: "#e5e7eb",
+                  }}
+                />
               </div>
             </div>
 

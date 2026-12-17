@@ -108,8 +108,18 @@ const CertificateApprovals = () => {
             placeholder="Search by name or company..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="!mt-0 w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all"
+            className="!mt-0 w-full pl-10 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-200/70 transition-colors cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       </div>
 

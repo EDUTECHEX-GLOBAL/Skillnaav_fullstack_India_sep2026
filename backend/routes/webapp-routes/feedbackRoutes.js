@@ -5,6 +5,8 @@ const Feedback = require("../../models/webapp-models/Feedback");
 const User = require("../../models/webapp-models/userModel");
 const Partner = require("../../models/webapp-models/partnerModel");
 const SchoolAdmin = require("../../models/webapp-models/schoolAdmin/SchoolAdminModel");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
+const requireSupportAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles("Support Admin")];
 
 const PDFDocument = require("pdfkit");
 
@@ -383,7 +385,7 @@ router.post("/", async (req, res) => {
 
 
 
-router.get("/", async (req, res) => {
+router.get("/", ...requireSupportAdmin, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page || "1", 10));
     const limit = Math.min(200, parseInt(req.query.limit || "20", 10));
@@ -438,7 +440,7 @@ router.get("/", async (req, res) => {
 });
 
 // Enhanced Feedback PDF Report
-router.get("/:id/pdf", async (req, res) => {
+router.get("/:id/pdf", ...requireSupportAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const feedback = await Feedback.findById(id).lean();
@@ -474,7 +476,7 @@ router.get("/:id/pdf", async (req, res) => {
     const M = doc.page.margins.left; // 40
     const PAGE_W = doc.page.width;
     const PAGE_H = doc.page.height;
-    const SAFE_BOTTOM = 62;
+    const SAFE_BOTTOM = 56;
     const CONTENT_W = PAGE_W - 2 * M;
 
     const LEFT_W = Math.round(CONTENT_W * 0.58);
@@ -538,7 +540,7 @@ router.get("/:id/pdf", async (req, res) => {
 
     doc.font("Helvetica-Bold").fontSize(9.5);
     const pillTextW = doc.widthOfString(st.label);
-    const pillW = Math.max(76, pillTextW + 28);
+    const pillW = Math.max(76, pillTextW + 30);
     const pillH = 22;
     const pillX = PAGE_W - M - pillW;
     const pillY = 26;
@@ -549,7 +551,7 @@ router.get("/:id/pdf", async (req, res) => {
     doc.restore();
 
     doc.font("Helvetica-Bold").fontSize(9.5).fillColor(st.fg);
-    doc.text(st.label, pillX + 20, pillY + 6.5, { width: pillW - 26, align: "left", lineBreak: false });
+    doc.text(st.label, pillX + 20, pillY + 7.2, { width: pillW - 26, align: "left", lineBreak: false });
 
     // ── Metadata & User Information Cards ─────────────────────────────────
     curY = 92;
@@ -612,10 +614,14 @@ router.get("/:id/pdf", async (req, res) => {
     doc.text("Answers", LEFT_X, curY, { lineBreak: false });
     curY += 18;
 
+    // Column headers bar
     doc.save();
-    doc.moveTo(LEFT_X, curY).lineTo(PAGE_W - M, curY).strokeColor("#e2e8f0").lineWidth(1).stroke();
+    doc.roundedRect(LEFT_X, curY, CONTENT_W, 22, 4).fill("#eff6ff");
     doc.restore();
-    curY += 10;
+    doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#1e40af");
+    doc.text("QUESTION", LEFT_X + 10, curY + 7, { lineBreak: false });
+    doc.text("RESPONSE", RIGHT_X + 8, curY + 7, { lineBreak: false });
+    curY += 28;
 
     const orderedQuestions = buildQuestionList(feedback);
     const answers = feedback.answers || {};
@@ -623,12 +629,15 @@ router.get("/:id/pdf", async (req, res) => {
 
     for (const q of orderedQuestions) {
       const raw = answers[q.id];
-      const formatted = formatAnswer(raw, q.type);
-      if (!formatted || formatted === "—") continue;
-
+      const qTypeLower = String(q.type || "text").toLowerCase();
+      const isNps = qTypeLower === "nps" || String(q.id).toLowerCase() === "nps";
+      const isBoolean = qTypeLower === "boolean" || qTypeLower === "yesno";
       const isStarRating =
-        q.type === "rating" ||
-        (q.type === "scale" && !String(q.id).toLowerCase().includes("nps"));
+        !isNps &&
+        (qTypeLower === "rating" || qTypeLower === "star" || qTypeLower === "stars" || qTypeLower === "scale");
+
+      const formatted = formatAnswer(raw, isBoolean ? "boolean" : isNps ? "nps" : qTypeLower);
+      if (!formatted || formatted === "—") continue;
 
       const qText = String(q.label || q.id);
       const qH = measureHeight(qText, LEFT_W - 18, "Helvetica-Bold", 10, 2.5);
@@ -640,25 +649,31 @@ router.get("/:id/pdf", async (req, res) => {
         const rating = parseInt(raw, 10);
         if (!isNaN(rating)) aDisplay = `${rating}/5`;
         aFont = "Helvetica-Bold";
-      } else if (q.type === "nps" && raw !== undefined && raw !== null && raw !== "") {
+      } else if (isNps && raw !== undefined && raw !== null && raw !== "") {
         const nps = parseInt(raw, 10);
         if (!isNaN(nps)) aDisplay = `${nps}/10 (${getNpsCategory(nps)})`;
         aFont = "Helvetica-Bold";
-      } else if (q.type === "boolean") {
+      } else if (isBoolean) {
         aFont = "Helvetica-Bold";
       }
 
       const aH = measureHeight(aDisplay, RIGHT_W - 18, aFont, aSize, 2.5);
-      const padY = 9;
+      const padY = 8;
       const rowHeight = Math.max(qH, aH, isStarRating ? 14 : 12) + padY * 2;
 
-      ensureSpace(rowHeight + 6);
+      ensureSpace(rowHeight + 5);
 
       const rowTopY = curY;
       const rowBg = rowIdx % 2 === 0 ? "#ffffff" : "#f8fafc";
 
       doc.save();
       doc.roundedRect(LEFT_X, rowTopY, CONTENT_W, rowHeight, 4).fillAndStroke(rowBg, "#e5e7eb");
+      doc
+        .moveTo(RIGHT_X - Math.round(GAP / 2), rowTopY + 5)
+        .lineTo(RIGHT_X - Math.round(GAP / 2), rowTopY + rowHeight - 5)
+        .strokeColor("#e2e8f0")
+        .lineWidth(0.6)
+        .stroke();
       doc.restore();
 
       // Render Question on Left at exact rowTopY + padY
@@ -676,12 +691,12 @@ router.get("/:id/pdf", async (req, res) => {
           doc.font("Helvetica").fontSize(10).fillColor("#374151");
           doc.text(aDisplay, RIGHT_X + 8, rowTopY + padY, { width: RIGHT_W - 18, lineGap: 2.5 });
         }
-      } else if (q.type === "nps" && raw !== undefined && raw !== null && raw !== "") {
+      } else if (isNps && raw !== undefined && raw !== null && raw !== "") {
         const nps = parseInt(raw, 10);
         const npsColor = !isNaN(nps) ? getNpsColor(nps) : "#374151";
         doc.font("Helvetica-Bold").fontSize(10).fillColor(npsColor);
         doc.text(aDisplay, RIGHT_X + 8, rowTopY + padY, { width: RIGHT_W - 18, lineGap: 2.5 });
-      } else if (q.type === "boolean") {
+      } else if (isBoolean) {
         const isYes = String(raw).toLowerCase() === "yes" || raw === true;
         doc.font("Helvetica-Bold").fontSize(10).fillColor(isYes ? "#15803d" : "#dc2626");
         doc.text(aDisplay, RIGHT_X + 8, rowTopY + padY, { width: RIGHT_W - 18, lineGap: 2.5 });
@@ -690,7 +705,7 @@ router.get("/:id/pdf", async (req, res) => {
         doc.text(aDisplay, RIGHT_X + 8, rowTopY + padY, { width: RIGHT_W - 18, lineGap: 2.5 });
       }
 
-      curY = rowTopY + rowHeight + 5;
+      curY = rowTopY + rowHeight + 4;
       rowIdx++;
     }
 
@@ -715,23 +730,26 @@ router.get("/:id/pdf", async (req, res) => {
       curY += boxH + 10;
     }
 
-    // ── Footer on All Pages ───────────────────────────────────────────────
+    // ── Footer on All Pages (disable bottom margin temporarily so PDFKit never spawns an extra blank page) ──
     const range = doc.bufferedPageRange();
+    const totalPages = range.count;
     const generatedStr = `Generated: ${formatDate(new Date(), "PPpp")}`;
-    for (let i = range.start; i < range.start + range.count; i++) {
+    for (let i = range.start; i < range.start + totalPages; i++) {
       doc.switchToPage(i);
-      const footerY = PAGE_H - 36;
+      const prevBottomMargin = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+      const footerY = PAGE_H - 32;
+      const pageLabel = `Confidential  |  Page ${i + 1} of ${totalPages}`;
+
       doc.save();
       doc.moveTo(M, footerY - 8).lineTo(PAGE_W - M, footerY - 8).strokeColor("#e5e7eb").lineWidth(0.5).stroke();
       doc.font("Helvetica").fontSize(8.5).fillColor("#94a3b8");
       doc.text(generatedStr, M, footerY, { lineBreak: false });
-      doc.text(
-        `Confidential  |  Page ${i + 1} of ${range.count}`,
-        M,
-        footerY,
-        { width: CONTENT_W, align: "right", lineBreak: false }
-      );
+      const labelW = doc.widthOfString(pageLabel);
+      doc.text(pageLabel, PAGE_W - M - labelW, footerY, { lineBreak: false });
       doc.restore();
+
+      doc.page.margins.bottom = prevBottomMargin;
     }
 
     doc.end();
@@ -759,7 +777,7 @@ router.get("/check", async (req, res) => {
 });
 
 // --- Add: patch feedback ---
-router.patch("/:id", async (req, res) => {
+router.patch("/:id", ...requireSupportAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const updates = {};
@@ -781,7 +799,7 @@ router.patch("/:id", async (req, res) => {
 
 // --- Export CSV ---
 const { Parser } = require("json2csv");
-router.get("/export", async (req, res) => {
+router.get("/export", ...requireSupportAdmin, async (req, res) => {
   try {
     const { flow, from, to } = req.query;
     const filter = {};
@@ -823,7 +841,7 @@ router.get("/export", async (req, res) => {
 });
 
 // Add this route to your feedback.js file
-router.get("/summary", async (req, res) => {
+router.get("/summary", ...requireSupportAdmin, async (req, res) => {
   try {
     const { flow, timeRange = "30d" } = req.query;
     

@@ -365,7 +365,7 @@ done
       {
         pattern: "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
         flags: "gi",
-        testText: "Contact support@edutechex.com or intern01@skillnaav.org for daily lab help.",
+        testText: "Contact support@edutechex.com or intern01@edutechex.com for daily lab help.",
         jsonText: JSON.stringify(
           {
             service: "edutechex-api",

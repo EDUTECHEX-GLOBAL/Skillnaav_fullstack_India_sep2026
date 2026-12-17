@@ -365,8 +365,8 @@ exports.getInternshipQueries = async (req, res) => {
     const isSchoolAdmin = explicitRole === "schoolAdmin" || (!explicitRole && req.isSchoolAdmin);
     const schoolAdminId = req.query.schoolAdminId || (req.isSchoolAdmin ? req.user?._id : null) || null;
 
-    if (!internshipId) {
-      return res.status(400).json({ error: "internshipId is required." });
+    if (!internshipId || !mongoose.Types.ObjectId.isValid(internshipId)) {
+      return res.status(400).json({ error: "Valid internshipId is required." });
     }
 
     let filter = { internshipId };

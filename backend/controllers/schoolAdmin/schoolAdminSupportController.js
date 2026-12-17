@@ -41,12 +41,18 @@ const toBuffer = (data) => {
 // ─── Serialize message — strip binary data, stringify _id ────────────────────
 const serializeMessage = (msg) => {
   const plain = msg.toObject ? msg.toObject() : { ...msg };
-  // Decrypt the text field in case it was fetched via .lean() or .toObject()
-  if (plain.text) plain.text = decryptMessage(plain).text;
+  // Decrypt text and populated replyTo.text (in case it was fetched via .lean() or .toObject())
+  decryptMessage(plain);
   plain.attachments = (plain.attachments || []).map(({ data: _omit, ...meta }) => ({
     ...meta,
     _id: meta._id ? meta._id.toString() : meta._id,
   }));
+  if (plain.replyTo && typeof plain.replyTo === "object" && Array.isArray(plain.replyTo.attachments)) {
+    plain.replyTo.attachments = plain.replyTo.attachments.map(({ data: _omit, ...meta }) => ({
+      ...meta,
+      _id: meta._id ? meta._id.toString() : meta._id,
+    }));
+  }
   return plain;
 };
 
@@ -224,7 +230,10 @@ exports.getMessages = async (req, res) => {
     const ticket = await Ticket.findOne({ _id: req.params.ticketId, isSchoolTicket: true, school });
     if (!ticket) return res.status(403).json({ message: "Access denied" });
 
-    const raw      = await Message.find({ ticketId: req.params.ticketId }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId: req.params.ticketId })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
     const messages = raw.map(serializeMessage);
 
     const result = await Message.updateMany(
@@ -260,8 +269,14 @@ exports.sendSchoolAdminMessage = async (req, res) => {
       ticketId, senderId: req.user._id,
       senderName: req.user.name || req.user.schoolName || "School Admin",
       senderRole: "school-admin", text: text?.trim() || "",
-      attachments, replyTo: replyTo || null, read: false,
+      attachments,
+      replyTo: replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : null,
+      read: false,
     });
+
+    if (messageDoc.replyTo) {
+      await messageDoc.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
 
     await Ticket.findByIdAndUpdate(ticketId, {
       lastMessage:     decryptText(messageDoc.text) || (attachments[0]?.filename ?? ""),
@@ -547,7 +562,10 @@ exports.getOwnMessages = async (req, res) => {
     const ticket = await Ticket.findOne({ _id: req.params.ticketId, isSchoolTicket: true, school, raisedBySchoolAdmin: true });
     if (!ticket) return res.status(403).json({ message: "Access denied" });
 
-    const raw      = await Message.find({ ticketId: req.params.ticketId }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId: req.params.ticketId })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
     const messages = raw.map(serializeMessage);
 
     const result = await Message.updateMany(
@@ -583,8 +601,14 @@ exports.sendOwnMessage = async (req, res) => {
       ticketId, senderId: req.user._id,
       senderName: req.user.name || req.user.schoolName || "School Admin",
       senderRole: "school-admin", text: text?.trim() || "",
-      attachments, replyTo: replyTo || null, read: false,
+      attachments,
+      replyTo: replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : null,
+      read: false,
     });
+
+    if (messageDoc.replyTo) {
+      await messageDoc.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
 
     await Ticket.findByIdAndUpdate(ticketId, {
       lastMessage:     decryptText(messageDoc.text) || (attachments[0]?.filename ?? ""),

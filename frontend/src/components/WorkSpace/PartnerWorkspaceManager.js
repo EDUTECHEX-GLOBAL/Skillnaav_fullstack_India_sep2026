@@ -56,13 +56,6 @@ const loadSavedCustomTools = (partnerId) => {
   }
 };
 
-const resolveFileUrl = (url = "") => {
-  if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  const base = (process.env.REACT_APP_API_BASE || "").replace(/\/+$/, "");
-  return `${base}${url.startsWith("/") ? url : `/${url}`}`;
-};
-
 const readStoredToken = (key) => {
   const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
   if (!raw) return "";
@@ -969,13 +962,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
         ? selectedSubmission.versions[inspectVersionIdx]
         : null;
 
-    const inspectUrl = resolveFileUrl(
+    const inspectUrl =
       activeVersion?.stlUrl ||
-        activeVersion?.stepUrl ||
-        selectedSubmission?.stlUrl ||
-        selectedSubmission?.stepUrl ||
-        ""
-    );
+      activeVersion?.stepUrl ||
+      selectedSubmission?.stlUrl ||
+      selectedSubmission?.stepUrl ||
+      "";
     const inspectName = inspectUrl ? inspectUrl.split("/").pop() : "model.stl";
     const inspectCode = activeVersion?.submittedCode ?? selectedSubmission?.submittedCode ?? "";
     const inspectOutput = activeVersion?.codeOutput ?? selectedSubmission?.codeOutput ?? "";
@@ -1167,7 +1159,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
               {/* Dropdown Menu Popup with Instant Search & Status Filters */}
               {studentDropdownOpen && (
-                <div className="absolute left-0 top-full mt-2 w-full sm:w-[500px] z-50 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute left-0 top-full mt-2 w-full sm:w-[500px] max-w-[calc(100vw-2rem)] z-50 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
                   {/* Search Box */}
                   <div className="relative mb-2.5">
                     <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -1295,6 +1287,14 @@ const getToolRubric = (toolMeta, existingRubric) => {
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
+                              {((sub.documents?.length || 0) > 0 || (sub.currentFiles?.length || 0) > 0 || sub.nativeUrl) && (
+                                <span
+                                  className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                  title="Student uploaded task document(s)"
+                                >
+                                  📎 {sub.documents?.length || sub.currentFiles?.length || 1}
+                                </span>
+                              )}
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
                                   sub.isOnlineNow
@@ -1471,14 +1471,14 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 {/* Rubric Evaluation Detailed Breakdown */}
                 <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition-all">
                   <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50 rounded-t-2xl flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1 basis-[150px]">
+                    <div className="min-w-0 flex-1 basis-[170px]">
                       <div className="flex items-center gap-2">
                         <Award className="h-4 w-4 text-emerald-600 shrink-0" />
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                           Rubric Evaluation
                         </h4>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-slate-500 mt-0.5 break-words">
                         Tool-specific grading benchmarks
                       </p>
                     </div>
@@ -1488,7 +1488,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       <button
                         type="button"
                         onClick={() => setIsScoreDropdownOpen((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold shadow-2xs transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold whitespace-nowrap shadow-2xs transition cursor-pointer ${
                           totalScore >= 90
                             ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:border-emerald-400"
                             : totalScore >= 70
@@ -1577,15 +1577,15 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         return (
                           <div
                             key={r.criterion}
-                            className="rounded-xl border border-slate-200/80 bg-white p-3 hover:border-slate-300 transition shadow-2xs"
+                            className="rounded-xl border border-slate-200/80 bg-white p-3 hover:border-slate-300 transition shadow-2xs min-w-0 overflow-hidden"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="min-w-0 flex-1 basis-[200px]">
-                                <h5 className="text-xs font-bold text-slate-800 leading-snug">
+                                <h5 className="text-xs font-bold text-slate-800 leading-snug break-words">
                                   {r.criterion}
                                 </h5>
                                 {r.description && (
-                                  <p className="text-[11px] text-slate-500 leading-normal mt-0.5">
+                                  <p className="text-[11px] text-slate-500 leading-normal mt-0.5 break-words">
                                     {r.description}
                                   </p>
                                 )}
@@ -1705,6 +1705,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                   inspectName={inspectName}
                   inspectCode={inspectCode}
                   inspectOutput={inspectOutput}
+                  role={role}
                   rubricHeaderCell={renderRubricHeaderCell()}
                   isRubricOpen={isRubricAccordionOpen}
                   rubricPanel={renderRubricPanel()}
@@ -1998,6 +1999,19 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       {a.description}
                     </p>
 
+                    {a.starterFiles?.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {a.starterFiles.map((sf) => (
+                          <span
+                            key={sf._id || sf.fileName}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                          >
+                            📄 {sf.fileName}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Mini-Metric Plain Dashboard (No colors, clean neutral style) */}
                     <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center transition hover:bg-slate-100/80">
@@ -2183,13 +2197,13 @@ const getToolRubric = (toolMeta, existingRubric) => {
         };
 
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2.5 sm:p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleCreateAssignment}
             className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
           >
             {/* Clean Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 sm:px-6 py-4">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
                   {editingAssignmentId ? "Edit Daily Work Task & Tool" : "Share Tool / Task to Students"}
@@ -2221,11 +2235,11 @@ const getToolRubric = (toolMeta, existingRubric) => {
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
               {/* Step 1 & Step 2 Side-by-Side (Clean, Zero Orphan Cards) */}
               <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                 {/* 1. Sector Dropdown */}
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-800 mb-1.5">
                     1. Select Sector *
                   </label>
@@ -2300,7 +2314,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
                 {/* 2. Posted Internship Selector */}
                 {role !== "school-admin" && (
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="text-xs font-bold text-slate-800">
                         2. Posted Internship *
@@ -2606,7 +2620,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 )}
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Work Date</label>
                 <AdminDatePicker
                   value={form.workDate}
@@ -2616,7 +2630,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
                 <AdminDatePicker
                   value={form.dueDate}

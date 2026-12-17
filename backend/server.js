@@ -111,6 +111,7 @@ const adminPartnerSupportRoutes = require("./routes/webapp-routes/AdminPartnerSu
 const partnerSupportRoutes = require("./routes/webapp-routes/partnerSupportRoutes");
 const adminSchoolSupportRoutes = require("./routes/webapp-routes/adminSchoolSupportRoutes");
 const superAdminSettingsRoutes = require("./routes/webapp-routes/superAdminSettingsRoutes");
+const adminHelpRoutes = require("./routes/webapp-routes/adminHelpRoutes");
 
 // ------------------- Use Routes -------------------
 app.use("/api", maintenanceGuard);
@@ -124,10 +125,11 @@ app.use("/api/partner-bin", partnerBinRoutes);
 app.use("/api/edutechex", edutechexRoute);
 app.use("/api/contact", edutechexRoute);
 app.use("/api/partners", partnerRoutes);
-app.use("/api/admin", adminRoutes);
 app.use("/api/admin/subscriptions", adminSubscriptionRoutes);
 app.use("/api/admin/certificates", adminCertificateRoutes);
 app.use("/api/admin/settings", superAdminSettingsRoutes);
+app.use("/api/admin/help", adminHelpRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api/chats", chatRoutes);
 app.use("/api/internship-queries", internshipQueryRoutes);
 app.use("/api/applications", applicationRoutes);
@@ -238,6 +240,18 @@ io.on("connection", (socket) => {
   socket.on("joinAdminRoom", () => {
     socket.join("admin_notifications");
     socket.join("admin_room");
+  });
+
+  socket.on("admin_help_typing", (payload = {}) => {
+    if (payload.ticketId) {
+      socket.to("admin_room").emit("admin_help_typing", payload);
+    }
+  });
+
+  socket.on("admin_help_stop_typing", (payload = {}) => {
+    if (payload.ticketId) {
+      socket.to("admin_room").emit("admin_help_stop_typing", payload);
+    }
   });
 
   socket.on("join_admin_room", () => {

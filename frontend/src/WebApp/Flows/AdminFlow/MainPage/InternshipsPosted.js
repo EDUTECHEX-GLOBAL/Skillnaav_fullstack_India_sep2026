@@ -12,6 +12,7 @@ import {
   FaSpinner,
   FaDownload,
   FaTrash,
+  FaTimes,
 } from "react-icons/fa";
 import { AiOutlineLeft, AiOutlineRight } from "react-icons/ai";
 import { format } from "date-fns";
@@ -575,7 +576,7 @@ const PartnerManagement = () => {
       }
     };
     load();
-  }, []);
+  }, [fetchAdminQueryCounts]);
 
   useEffect(() => {
     const openTargetChat = (targetId) => {
@@ -945,7 +946,7 @@ const PartnerManagement = () => {
       </div>
 
       {/* Search */}
-      <div className="mb-6">
+      <div className="mb-6 relative">
         <input
           type="text"
           placeholder="Search by organisation, role, or company…"
@@ -954,8 +955,21 @@ const PartnerManagement = () => {
             setSearchQuery(e.target.value);
             setCurrentPage(1);
           }}
-          className="p-3 border rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          className="!mt-0 p-3 pr-10 border rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-indigo-400"
         />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setCurrentPage(1);
+            }}
+            aria-label="Clear search"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 transition-colors cursor-pointer"
+          >
+            <FaTimes className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {/* Cards Grid */}

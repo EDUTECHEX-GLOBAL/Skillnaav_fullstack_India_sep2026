@@ -25,7 +25,8 @@ const {
   sendAgeGateVerificationCode, // ✅ ADDED
 } = require("../../controllers/userController");
 
-const { authenticate } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
+const requireOpsAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles("Operations Admin")];
 const { requirePlatformFeature } = require("../../middlewares/platformSettingsMiddleware");
 const studentRegistrationEnabled = requirePlatformFeature("studentReg", "Student registration");
 
@@ -58,8 +59,8 @@ router.get("/premium-status", authenticate, getPremiumStatus);
 
 // Admin
 router.get("/users", getAllUsers);
-router.patch("/approve/:userId", approveUser);
-router.patch("/reject/:userId", rejectUser);
+router.patch("/approve/:userId", ...requireOpsAdmin, approveUser);
+router.patch("/reject/:userId", ...requireOpsAdmin, rejectUser);
 
 // OTP — Signup
 router.post("/send-verification-code", studentRegistrationEnabled, sendSignupVerificationCode);

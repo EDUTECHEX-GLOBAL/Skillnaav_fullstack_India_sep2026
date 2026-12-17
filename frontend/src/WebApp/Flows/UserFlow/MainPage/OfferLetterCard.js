@@ -5,6 +5,11 @@ import React, { useCallback, useEffect, useState, useRef } from "react";
 import MockInterviewModal from "./MockInterviewModal";
 import axios from "../../../../api/axiosInstance";
 import { toast } from "react-toastify";
+import {
+  getUserAuthToken,
+  getMockInterviewErrorMessage,
+  createUiError,
+} from "../../../../utils/mockInterviewErrors";
 // import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
 // env-backed bases (correct relative path)
 import { API_BASE, GOOGLE_AUTH_URL } from "../../../../config";
@@ -67,6 +72,7 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
   const [responseType, setResponseType] = useState(null);
   const [schedule, setSchedule] = useState(null);
   const [mockInterviews, setMockInterviews] = useState([]);
+  const [mockInterviewsError, setMockInterviewsError] = useState("");
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -253,14 +259,21 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
       params: { internshipId, partnerId },
     });
 
+    setMockInterviewsError("");
+    const token = getUserAuthToken();
     try {
       const miRes = await axios.get(`/api/mock-interviews/student`, {
         params: { internshipId, studentId: userInfo?._id },
-        headers: { Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("userToken")}` }
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
-      setMockInterviews(miRes.data || []);
+      if (!Array.isArray(miRes.data)) {
+        throw createUiError("Received an unexpected response while loading mock interviews.");
+      }
+      setMockInterviews(miRes.data);
     } catch (e) {
       console.error("Failed to load mock interviews", e);
+      setMockInterviews([]);
+      setMockInterviewsError(getMockInterviewErrorMessage(e, "load"));
     }
 
     setSchedule(res.data);
@@ -1163,8 +1176,27 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
           </div>
         </div>
 
+        {/* Mock Interviews Error Banner */}
+        {schedule && mockInterviewsError && (
+          <div className="mt-8 px-2">
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-rose-800">Unable to load Scheduled Mock Interviews</p>
+                <p className="text-xs text-rose-700 mt-0.5">{mockInterviewsError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchInternshipSchedule}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Mock Interviews Display */}
-        {schedule && mockInterviews.length > 0 && (
+        {schedule && !mockInterviewsError && mockInterviews.length > 0 && (
           <div className="mt-8 px-2">
             <h3 className="text-md font-semibold text-gray-800 mb-4 flex items-center border-b pb-2">
               <span className="text-xl mr-2">🎯</span> Scheduled Mock Interviews
@@ -1211,11 +1243,15 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
                         type="button"
                         onClick={() => {
                           if (actionText === "Take Mock Interview") {
+                            if (!Array.isArray(mi.questions) || mi.questions.length === 0) {
+                              toast.error("Mock interview questions are not available yet. Please refresh and try again.");
+                              return;
+                            }
                             setSelectedMockSession({
                               ...mi,
                               mockInterview: {
                                 enabled: true,
-                                questions: mi.questions || []
+                                questions: mi.questions,
                               }
                             });
                           } else if (actionText === "Not Started") {
@@ -2202,6 +2238,9 @@ const OfferLetterCard = ({ offer, onStatusChange }) => {
         session={selectedMockSession}
         job={job}
         userInfo={userInfo}
+        onCompleted={() => {
+          fetchInternshipSchedule().catch(() => {});
+        }}
       />
 
       {/* Complete Internship Notice */}

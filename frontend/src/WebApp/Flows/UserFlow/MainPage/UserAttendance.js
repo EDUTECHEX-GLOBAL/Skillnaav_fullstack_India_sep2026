@@ -428,21 +428,23 @@ const StudentAttendanceCard = ({ internshipId, internshipTitle }) => {
                         Your instructor has shared a 4-digit attendance code. Enter it below to mark yourself present:
                       </p>
                       
-                      <form onSubmit={handleSubmitOtp} className="flex flex-col sm:flex-row gap-3 items-center sm:items-center justify-center sm:justify-start pl-0 sm:pl-2">
+                      <form onSubmit={handleSubmitOtp} className="flex flex-col sm:flex-row gap-3 items-center justify-center sm:justify-start pl-0 sm:pl-2">
                         <input
                           type="text"
                           maxLength="4"
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
                           placeholder="••••"
-                          className="w-48 sm:w-40 h-12 px-3 text-2xl tracking-[0.4em] sm:tracking-[0.5em] font-mono text-center rounded-xl border-2 border-indigo-200 focus:outline-none focus:border-indigo-500 focus:ring-0 bg-white shadow-inner flex items-center justify-center shrink-0"
+                          className="!w-48 sm:!w-40 !h-12 !px-3 !mt-0 text-2xl tracking-[0.4em] sm:tracking-[0.5em] font-mono text-center rounded-xl !border-2 !border-indigo-200 focus:!outline-none focus:!border-indigo-500 focus:ring-0 bg-white shadow-inner shrink-0"
                         />
                         <button
                           type="submit"
                           disabled={submittingOtp || otpInput.length !== 4}
-                          className="w-48 sm:w-auto h-12 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition shadow-md hover:shadow-lg flex items-center justify-center whitespace-nowrap shrink-0 text-center leading-none"
+                          className="w-48 sm:w-auto min-w-fit h-12 px-6 py-0 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition shadow-md hover:shadow-lg inline-flex items-center justify-center !whitespace-nowrap shrink-0 text-center leading-normal"
                         >
-                          {submittingOtp ? 'Verifying...' : 'Mark Present'}
+                          <span className="inline-flex items-center justify-center !whitespace-nowrap leading-normal">
+                            {submittingOtp ? 'Verifying...' : 'Mark Present'}
+                          </span>
                         </button>
                       </form>
                       

@@ -24,17 +24,13 @@ const step1ValidationSchema = Yup.object({
       /^[A-Za-z][A-Za-z\s'.-]*$/,
       "Name can only contain letters, spaces, hyphens, or apostrophes"
     ),
-  email: Yup.string()
-    .trim()
-    .required("Email is Required")
-    .test("is-valid-email", function (value) {
-      if (!value) return true;
-      const errorMsg = validateEmail(value);
-      if (errorMsg) {
-        return this.createError({ message: errorMsg });
-      }
-      return true;
-    }),
+  email: Yup.string().test("is-valid-email", function (value) {
+    const errorMsg = validateEmail(value);
+    if (errorMsg) {
+      return this.createError({ message: errorMsg });
+    }
+    return true;
+  }),
   password: Yup.string()
     .min(6, "Password must be at least 6 characters")
     .matches(/[A-Z]/, "Must contain an uppercase letter")
@@ -119,26 +115,40 @@ const PartnerSignUpFlow = () => {
   };
 
   const location = useLocation();
+  const state = location.state;
+  const hasGoogleEntry = Boolean(state?.googleSignup && state?.email && state?.token);
+  const prefilledEmail = typeof state?.email === "string" ? state.email.trim().toLowerCase() : "";
+  const hasValidPrefilledEmail = Boolean(prefilledEmail && !validateEmail(prefilledEmail));
+  const shouldRedirectToGetStarted = !hasGoogleEntry && !hasValidPrefilledEmail;
 
   useEffect(() => {
-    const state = location.state;
-    if (state?.googleSignup) {
+    if (shouldRedirectToGetStarted) {
+      navigate("/partner", { replace: true });
+      return;
+    }
+
+    if (hasGoogleEntry) {
       setIsGoogleSignup(true);
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
         name: state.name,
-        email: state.email,
+        email: prefilledEmail,
         token: state.token,
       }));
       setStep(2);
+    } else if (hasValidPrefilledEmail) {
+      setFormData((prev) =>
+        prev.email === prefilledEmail ? prev : { ...prev, email: prefilledEmail }
+      );
     }
-  }, [location.state]);
+  }, [shouldRedirectToGetStarted, hasGoogleEntry, hasValidPrefilledEmail, prefilledEmail, state, navigate]);
   // --- STEP 1: ACCOUNT & OTP LOGIC ---
 
   const handleStep1Submit = async (values, { setSubmitting }) => {
     setErrorMessage("");
     setSuccessMessage("");
-    const emailErr = validateEmail(values.email);
+    const cleanedEmail = (values.email || "").trim().toLowerCase();
+    const emailErr = validateEmail(cleanedEmail);
     if (emailErr) {
       setErrorMessage(emailErr);
       setSubmitting(false);
@@ -146,7 +156,7 @@ const PartnerSignUpFlow = () => {
     }
     try {
       const check = await axios.post("/api/partners/check-email", {
-        email: values.email.trim(),
+        email: cleanedEmail,
       });
 
       if (check.data.exists) {
@@ -156,12 +166,13 @@ const PartnerSignUpFlow = () => {
       }
 
       await axios.post("/api/partners/send-verification-code", {
-        email: values.email.trim(),
+        email: cleanedEmail,
       });
 
       setFormData(prev => ({
         ...prev,
         ...values,
+        email: cleanedEmail,
         otp: ""
       }));
       setStep(1.5);
@@ -338,9 +349,16 @@ const PartnerSignUpFlow = () => {
         showRegistrationSuccess();
 
       } else {
-        // Normal signup path — call register endpoint with all fields
+        // Normal signup path — re-validate trimmed email before submitting
+        const cleanedEmail = (formData.email || "").trim().toLowerCase();
+        const emailErr = validateEmail(cleanedEmail);
+        if (emailErr) {
+          setErrorMessage(emailErr);
+          setSubmitting(false);
+          return;
+        }
         finalFormData.append("name", formData.name);
-        finalFormData.append("email", formData.email);
+        finalFormData.append("email", cleanedEmail);
         finalFormData.append("password", formData.password);
         finalFormData.append("confirmPassword", formData.password);
 
@@ -371,7 +389,13 @@ const PartnerSignUpFlow = () => {
         return (
           // STEP 1: Account Creation Form
           <Formik
-            initialValues={{ name: formData.name, email: formData.email, password: formData.password, confirmPassword: formData.confirmPassword }}
+            enableReinitialize
+            initialValues={{
+              name: formData.name,
+              email: formData.email || prefilledEmail,
+              password: formData.password,
+              confirmPassword: formData.confirmPassword,
+            }}
             validationSchema={step1ValidationSchema}
             onSubmit={handleStep1Submit}
           >
@@ -625,6 +649,10 @@ const PartnerSignUpFlow = () => {
     }
   };
 
+
+  if (shouldRedirectToGetStarted) {
+    return null;
+  }
 
   return (
     <div className="flex flex-col lg:flex-row min-h-screen font-poppins">

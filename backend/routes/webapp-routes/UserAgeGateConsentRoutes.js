@@ -7,7 +7,7 @@ const {
     requestAgeReverification,
 } = require("../../controllers/UserAgeGateConsentControllers");
 
-const { authenticate, authorizeAdmin } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
 const { profilePicUpload } = require("../../utils/multer");
 
 router.post(
@@ -31,6 +31,6 @@ router.post(
 router.get("/", authenticate, getMyUserAgeGateConsent);
 
 // ✅ FIX: protect reverify route — admins only
-router.patch("/request-reverify/:userId", authenticate, authorizeAdmin, requestAgeReverification);
+router.patch("/request-reverify/:userId", authenticate, authorizeAdmin, authorizeAdminRoles("Operations Admin"), requestAgeReverification);
 
 module.exports = router;

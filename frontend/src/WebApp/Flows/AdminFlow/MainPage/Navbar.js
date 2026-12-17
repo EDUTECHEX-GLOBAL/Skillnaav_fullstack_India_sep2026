@@ -5,9 +5,6 @@ import {
   faUser,
   faSignOutAlt,
   faBell,
-  faComments,
-  faGraduationCap,
-  faCheckCircle,
 } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
 import logo from "../../../../assets/Edutech-logo.png";
@@ -15,21 +12,20 @@ import axios from "../../../../api/axiosInstance";
 import { io as ioClient } from "socket.io-client";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
 
-const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
+export default function Navbar({ onToggleSidebar, showMenuToggle }) {
   const [open, setOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadSummary, setUnreadSummary] = useState({ totalUnread: 0, conversations: [] });
   const [unreadDoubts, setUnreadDoubts] = useState({ totalUnread: 0, queries: [] });
+  const [helpNotifications, setHelpNotifications] = useState([]);
   const [inAppNotifications, setInAppNotifications] = useState([]);
   const ref = useRef();
   const notificationsRef = useRef();
   const nav = useNavigate();
-  const { handleSelectTab } = useTabContext();
+  const { handleSelectTab, adminInfo, adminRole, canAccessTab } = useTabContext();
 
   useEffect(() => {
     const handler = (e) => {
       if (!ref.current?.contains(e.target)) setOpen(false);
-      if (!notificationsRef.current?.contains(e.target)) setNotificationsOpen(false);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -37,7 +33,7 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
 
   const fetchAllNotifications = useCallback(async () => {
     try {
-      const [chatRes, doubtRes, inAppRes] = await Promise.all([
+      const [chatRes, doubtRes, helpRes, inAppRes] = await Promise.all([
         axios
           .get("/api/chats/unread/admin")
           .catch(() => ({ data: { totalUnread: 0, conversations: [] } })),
@@ -66,6 +62,9 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
               return { data: { totalUnread: 0, queries: [] } };
             }
           }),
+        axios
+          .get("/api/admin/help/chat/unread-summary")
+          .catch(() => ({ data: { totalUnread: 0, items: [] } })),
         axios
           .get("/api/notifications/admin")
           .catch(() => ({ data: { notifications: [] } })),
@@ -107,6 +106,7 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
         totalUnread: doubtsTotal,
         queries: queriesList,
       });
+      setHelpNotifications(Array.isArray(helpRes.data?.items) ? helpRes.data.items : []);
       setInAppNotifications(Array.isArray(inAppRes.data?.notifications) ? inAppRes.data.notifications : []);
     } catch (err) {
       console.error("fetchAllNotifications error:", err);
@@ -134,96 +134,81 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
     socket.on("chatUnreadUpdated", handleChatUpdated);
     socket.on("internshipQueryMessage", handleDoubtUpdate);
     socket.on("adminDoubtNotification", handleDoubtUpdate);
+    socket.on("admin_help_updated", handleDoubtUpdate);
 
     const handleWindowQueriesRead = () => fetchAllNotifications();
     window.addEventListener("adminQueriesRead", handleWindowQueriesRead);
     window.addEventListener("adminNotificationsUpdated", handleWindowQueriesRead);
+    window.addEventListener("adminHelpUpdated", handleWindowQueriesRead);
 
     return () => {
       socket.off("connect", joinAdminRoom);
       socket.off("chatUnreadUpdated", handleChatUpdated);
       socket.off("internshipQueryMessage", handleDoubtUpdate);
       socket.off("adminDoubtNotification", handleDoubtUpdate);
+      socket.off("admin_help_updated", handleDoubtUpdate);
       window.removeEventListener("adminQueriesRead", handleWindowQueriesRead);
       window.removeEventListener("adminNotificationsUpdated", handleWindowQueriesRead);
+      window.removeEventListener("adminHelpUpdated", handleWindowQueriesRead);
       socket.disconnect();
     };
   }, [fetchAllNotifications]);
 
-  const openInternshipChat = (conversation) => {
-    const internshipId = conversation?.internshipId || conversation?.internship?._id;
-    if (!internshipId) return;
-
-    sessionStorage.setItem("adminOpenChatInternshipId", internshipId);
-    setNotificationsOpen(false);
-    handleSelectTab("internship-posts");
-    nav("/admin-main-page/internship-posts");
-    window.dispatchEvent(new CustomEvent("adminOpenInternshipChat", { detail: { internshipId } }));
-  };
-
-  const openInternshipQuery = (item) => {
-    const internshipId = item?.internshipId;
-    if (!internshipId) return;
-
-    sessionStorage.setItem("adminOpenDoubtsInternshipId", internshipId);
-    setNotificationsOpen(false);
-    handleSelectTab("internship-posts");
-    nav("/admin-main-page/internship-posts");
-    window.dispatchEvent(new CustomEvent("adminOpenInternshipDoubts", { detail: { internshipId } }));
-  };
-
-  const markAllRead = async () => {
-    setUnreadSummary({ totalUnread: 0, conversations: [] });
-    setUnreadDoubts((prev) => ({
-      ...prev,
-      totalUnread: 0,
-      queries: prev.queries.map((q) => ({ ...q, unreadCountForAdmin: 0 })),
-    }));
-    setInAppNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    await Promise.allSettled([
-      axios.put("/api/notifications/read-all", { userId: "admin" }),
-      axios.patch("/api/chats/read-all/admin"),
-      axios.patch("/api/internship-queries/admin/read", {}),
-    ]);
-    window.dispatchEvent(new Event("adminNotificationsUpdated"));
-  };
-
   const unifiedNotifications = (() => {
     const list = [];
+    const canViewInternshipFeed = canAccessTab("internship-posts");
 
     // 1. Doubts
-    (unreadDoubts.queries || []).forEach((item) => {
-      const isUnread = (Number(item.unreadCountForAdmin) || 0) > 0;
+    if (canViewInternshipFeed) {
+      (unreadDoubts.queries || []).forEach((item) => {
+        const isUnread = (Number(item.unreadCountForAdmin) || 0) > 0;
+        list.push({
+          _id: `doubt-${item._id || item.internshipId}`,
+          kind: "doubt",
+          title: `${item.lastSenderRole === "partner" ? "Partner Reply" : "Student Doubt"} • ${item.jobTitle || "Internship"}`,
+          message: item.studentName
+            ? `${item.studentName}: "${item.lastMessage || "Question asked"}"`
+            : `"${item.lastMessage || "Question asked"}"`,
+          isRead: !isUnread,
+          unreadCount: item.unreadCountForAdmin || 0,
+          createdAt: item.lastMessageAt || new Date().toISOString(),
+          raw: item,
+        });
+      });
+
+      // 2. Chat
+      (unreadSummary.conversations || []).forEach((item) => {
+        const isUnread = (Number(item.unreadCount) || 0) > 0;
+        list.push({
+          _id: `chat-${item.internshipId}`,
+          kind: "chat",
+          title: `Partner Chat • ${item.internship?.jobTitle || "Internship"}`,
+          message: item.latestMessage?.message || item.latestMessage?.fileName || "New message from Partner",
+          isRead: !isUnread,
+          unreadCount: item.unreadCount || 0,
+          createdAt: item.latestAt || new Date().toISOString(),
+          raw: item,
+        });
+      });
+    }
+
+    // 3. Internal Help Chat Messages
+    (helpNotifications || []).forEach((item) => {
+      const isUnread = (Number(item.unreadCount) || 0) > 0;
+      if (!isUnread) return;
       list.push({
-        _id: `doubt-${item._id || item.internshipId}`,
-        kind: "doubt",
-        title: `${item.lastSenderRole === "partner" ? "Partner Reply" : "Student Doubt"} • ${item.jobTitle || "Internship"}`,
-        message: item.studentName
-          ? `${item.studentName}: "${item.lastMessage || "Question asked"}"`
-          : `"${item.lastMessage || "Question asked"}"`,
-        isRead: !isUnread,
-        unreadCount: item.unreadCountForAdmin || 0,
+        _id: `help-${item.staffAdminId || item._id}`,
+        kind: "help",
+        title: `Help Message • ${item.senderName} (${item.senderRole})`,
+        message: item.lastMessage || "New help message",
+        isRead: false,
+        unreadCount: item.unreadCount || 1,
         createdAt: item.lastMessageAt || new Date().toISOString(),
         raw: item,
       });
     });
 
-    // 2. Chat
-    (unreadSummary.conversations || []).forEach((item) => {
-      const isUnread = (Number(item.unreadCount) || 0) > 0;
-      list.push({
-        _id: `chat-${item.internshipId}`,
-        kind: "chat",
-        title: `Partner Chat • ${item.internship?.jobTitle || "Internship"}`,
-        message: item.latestMessage?.message || item.latestMessage?.fileName || "New message from Partner",
-        isRead: !isUnread,
-        unreadCount: item.unreadCount || 0,
-        createdAt: item.latestAt || new Date().toISOString(),
-        raw: item,
-      });
-    });
-
-    // 3. System / In-App Notifications
+    // 4. System / In-App Notifications
     (inAppNotifications || []).forEach((item) => {
       list.push({
         _id: item._id,
@@ -240,25 +225,6 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
     list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     return list;
   })();
-
-  const handleNotificationItemClick = (item) => {
-    setNotificationsOpen(false);
-    if (item.kind === "doubt") {
-      openInternshipQuery(item.raw);
-    } else if (item.kind === "chat") {
-      openInternshipChat(item.raw);
-    }
-  };
-
-  const formatNotificationTime = (value) => {
-    if (!value) return "";
-    return new Date(value).toLocaleString([], {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
 
   const totalAllUnread = unifiedNotifications.filter((n) => !n.isRead).length;
 
@@ -288,7 +254,6 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
           <button
             onClick={() => {
               setOpen(false);
-              setNotificationsOpen(false);
               handleSelectTab("notifications");
               nav("/admin-main-page/notifications");
             }}
@@ -313,10 +278,23 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
           </button>
 
           {open && (
-            <div className="absolute right-0 mt-3 w-44 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-50">
+            <div className="absolute right-0 mt-3 w-56 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-50">
+              <div className="px-4 py-3 border-b border-gray-100 bg-gray-50/70">
+                <p className="text-sm font-semibold text-gray-800 truncate">
+                  {adminInfo?.name || "Administrator"}
+                </p>
+                {adminInfo?.email && (
+                  <p className="text-xs text-gray-500 truncate">{adminInfo.email}</p>
+                )}
+                <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">
+                  {adminRole}
+                </span>
+              </div>
               <button
                 onClick={() => {
                   localStorage.removeItem("userInfo");
+                  localStorage.removeItem("adminInfo");
+                  localStorage.removeItem("adminToken");
                   sessionStorage.removeItem("adminSelectedTab");
                   nav("/admin/login");
                 }}
@@ -331,6 +309,4 @@ const Navbar = ({ onToggleSidebar, showMenuToggle }) => {
       </div>
     </header>
   );
-};
-
-export default Navbar;
+}

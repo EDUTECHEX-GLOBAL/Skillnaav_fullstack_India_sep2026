@@ -3474,7 +3474,7 @@ const StudentSupport = ({
       className="h-screen flex flex-col overflow-hidden"
       style={{
         background: "#F4F5F7",
-        fontFamily: "Inter,system-ui,sans-serif",
+        fontFamily: "'Poppins', sans-serif",
       }}
     >
       <style>{GLOBAL_CSS}</style>

@@ -48,11 +48,16 @@ const AdminLogin = () => {
 
       // ✅ If OTP is required, go to OTP page (do not store token yet)
       if (data?.otpRequired) {
-        navigate(`/admin/login-otp?email=${encodeURIComponent(values.email)}`);
+        const remFlag = values.rememberMe ? "1" : "0";
+        navigate(
+          `/admin/login-otp?email=${encodeURIComponent(values.email)}&rememberMe=${remFlag}`,
+        );
         return;
       }
 
       // ✅ Fallback: if backend returns token directly
+      const resolvedRole =
+        data.role || (data.isAdmin ? "Super Admin" : "Support Admin");
       localStorage.setItem("adminToken", data.token);
       localStorage.setItem(
         "adminInfo",
@@ -60,10 +65,12 @@ const AdminLogin = () => {
           id: data.id,
           name: data.name,
           email: data.email,
-          isAdmin: data.isAdmin,
+          isAdmin: Boolean(data.isAdmin),
+          role: resolvedRole,
           pic: data.pic,
         })
       );
+      sessionStorage.removeItem("adminSelectedTab");
 
       navigate("/admin-main-page");
     } catch (err) {

@@ -3,7 +3,6 @@ import {
   FaEnvelope,
   FaEye,
   FaUsers,
-  FaArrowDown,
   FaBriefcase,
   FaFileAlt,
   FaBuilding,
@@ -14,8 +13,6 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  BarChart,
-  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -23,7 +20,6 @@ import {
   Pie,
   Cell,
   CartesianGrid,
-  LabelList,
 } from "recharts";
 import axios from "../../api/axiosInstance";
 
@@ -44,7 +40,7 @@ const AdminDashboardHome = ({ onSelectTab }) => {
     .toUpperCase();
 
   const [loading, setLoading] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(() =>
+  const [, setLastUpdated] = useState(() =>
     new Date().toLocaleTimeString("en-US", {
       hour: "2-digit",
       minute: "2-digit",
@@ -65,7 +61,7 @@ const AdminDashboardHome = ({ onSelectTab }) => {
     totalRevenue: initialStats.totalRevenue || 46964,
   });
 
-  const [trends, setTrends] = useState(categoryTrendsData);
+  const [, setTrends] = useState(categoryTrendsData);
   const [distribution, setDistribution] = useState(categoryDistributionData);
   const [visitorTrends, setVisitorTrends] = useState([
     { date: "17 Oct", visitors: 28 },

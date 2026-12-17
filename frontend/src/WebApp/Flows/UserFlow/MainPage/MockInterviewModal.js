@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import axios from "../../../../api/axiosInstance";
+import {
+  getUserAuthToken,
+  getMockInterviewErrorMessage,
+  createUiError,
+} from "../../../../utils/mockInterviewErrors";
 
-const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
+const MockInterviewModal = ({ show, onClose, session, job, userInfo, onCompleted }) => {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [currentAnswer, setCurrentAnswer] = useState("");
@@ -12,6 +17,7 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
   const [completed, setCompleted] = useState(false);
   const [finalSummary, setFinalSummary] = useState(null);
   const [error, setError] = useState(null);
+  const [failedAction, setFailedAction] = useState(null); // "evaluate" | "submit" | null
   const [saveStatus, setSaveStatus] = useState("");
 
   const recognitionRef = useRef(null);
@@ -50,8 +56,14 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
 
     recognition.onerror = (event) => {
       console.error("Speech recognition error:", event.error);
+      const voiceMessages = {
+        "not-allowed": "Microphone permission denied. Please allow access or type your answer.",
+        "service-not-allowed": "Microphone permission denied. Please allow access or type your answer.",
+        "audio-capture": "No microphone found. Please connect a microphone or type your answer.",
+        network: "Voice recognition network error. Please check your connection or type your answer.",
+      };
       if (event.error !== "no-speech") {
-        setError(`Voice Input Error: ${event.error}. Please try typing.`);
+        setError(voiceMessages[event.error] || `Voice input error (${event.error}). Please type your answer.`);
       }
       setIsListening(false);
     };
@@ -60,8 +72,14 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
       setIsListening(false);
     };
 
-    recognition.start();
-    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+    } catch (speechErr) {
+      console.error("Speech recognition failed to start:", speechErr);
+      setIsListening(false);
+      setError("Could not start voice input. Please type your answer instead.");
+    }
   };
 
   const stopSpeechRecognition = () => {
@@ -70,8 +88,12 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
     }
   };
 
-  // Extract questions
-  const questions = useMemo(() => session?.mockInterview?.questions || [], [session?.mockInterview?.questions]);
+  // Extract questions safely
+  const questions = useMemo(() => {
+    const raw = session?.mockInterview?.questions;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((q) => typeof q === "string" && q.trim().length > 0);
+  }, [session?.mockInterview?.questions]);
 
   // Play Text-to-Speech when a new question loads
   useEffect(() => {
@@ -83,25 +105,43 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
     }
   }, [show, currentQuestionIndex, completed, questions]);
 
-  // Clean up speech synthesis on close
+  // Clean up speech synthesis and reset all UI state on close or session switch
   useEffect(() => {
     if (!show) {
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
       stopSpeechRecognition();
-      // Reset state for next launch
       setCurrentQuestionIndex(0);
       setAnswers([]);
       setCurrentAnswer("");
+      setIsEvaluating(false);
+      setSubmitting(false);
       setCompleted(false);
       setFinalSummary(null);
+      setError(null);
+      setFailedAction(null);
+      setSaveStatus("");
     }
-  }, [show]);
+  }, [show, session?._id]);
 
-  if (!show || !session?.mockInterview?.enabled || !job) return null;
+  if (!show || !job) return null;
+
+  const isInvalidSession = !session?.mockInterview?.enabled || questions.length === 0;
 
   const submitInterview = async (finalAnswers) => {
+    const token = getUserAuthToken();
+    if (!token) {
+      setError("Your session has expired. Please log in again.");
+      setFailedAction("submit");
+      return;
+    }
+    if (!userInfo?._id || !session?._id) {
+      setError("Mock interview session details are incomplete. Please close and reopen.");
+      setFailedAction("submit");
+      return;
+    }
+
     // Fill in any skipped questions to prevent null values in the array
     const sanitizedAnswers = questions.map((q, idx) => {
       const existing = finalAnswers[idx];
@@ -115,31 +155,48 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
     });
 
     setSubmitting(true);
+    setError(null);
+    setFailedAction(null);
     try {
       const { data: submitData } = await axios.post(
         "/api/mock-interviews/submit",
         {
-          studentId: userInfo?._id,
+          studentId: userInfo._id,
           mockInterviewId: session._id,
           internshipId: job._id,
           partnerId: job.partnerId,
           answers: sanitizedAnswers,
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("userToken")}` } }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
-      setFinalSummary(submitData.data || submitData);
+      const summary = submitData?.data || submitData;
+      if (!summary || typeof summary !== "object" || (summary.score === undefined && !submitData?.message)) {
+        throw createUiError("Received an unexpected response while submitting the interview.");
+      }
+      setFinalSummary(summary);
       setCompleted(true);
+      onCompleted?.(session._id, summary);
     } catch (err) {
       console.error("Failed to submit mock interview:", err);
-      setError("Failed to complete mock interview. Please try again.");
+      setError(getMockInterviewErrorMessage(err, "submit"));
+      setFailedAction("submit");
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleNext = async () => {
+    if (isEvaluating || submitting) return;
     if (!currentAnswer.trim()) {
       setError("Please write or speak your answer first.");
+      setFailedAction(null);
+      return;
+    }
+
+    const token = getUserAuthToken();
+    if (!token) {
+      setError("Your session has expired. Please log in again.");
+      setFailedAction("evaluate");
       return;
     }
 
@@ -148,10 +205,12 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
 
     // If answer is unchanged and already evaluated, skip evaluation
     if (existingAnswer && existingAnswer.answerText === currentAnswer.trim() && existingAnswer.aiFeedback) {
-      // Do nothing to newAnswers
+      setError(null);
+      setFailedAction(null);
     } else {
       setIsEvaluating(true);
       setError(null);
+      setFailedAction(null);
       try {
         const { data } = await axios.post(
           "/api/mock-interviews/evaluate-answer",
@@ -159,47 +218,57 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
             questionText: questions[currentQuestionIndex],
             answerText: currentAnswer.trim(),
           },
-          { headers: { Authorization: `Bearer ${localStorage.getItem("token") || localStorage.getItem("userToken")}` } }
+          { headers: { Authorization: `Bearer ${token}` } }
         );
+
+        if (!data || typeof data !== "object" || typeof data.status !== "string") {
+          throw createUiError("Received an invalid answer evaluation response from the server.");
+        }
 
         newAnswers[currentQuestionIndex] = {
           questionText: questions[currentQuestionIndex],
           answerText: currentAnswer.trim(),
-          status: data.status || "Incorrect",
-          aiFeedback: data.feedback || "",
+          status: data.status,
+          aiFeedback: typeof data.feedback === "string" ? data.feedback : "",
         };
         setAnswers(newAnswers);
       } catch (err) {
         console.error("Failed to evaluate answer:", err);
-        setError("Failed to save answer. Please try again.");
-        setIsEvaluating(false);
+        setError(getMockInterviewErrorMessage(err, "evaluate"));
+        setFailedAction("evaluate");
         return;
+      } finally {
+        setIsEvaluating(false);
       }
-      setIsEvaluating(false);
     }
 
     if (currentQuestionIndex < questions.length - 1) {
       setCurrentQuestionIndex(currentQuestionIndex + 1);
       setCurrentAnswer(newAnswers[currentQuestionIndex + 1]?.answerText || "");
       setError(null);
+      setFailedAction(null);
     } else {
       submitInterview(newAnswers);
     }
   };
 
   const handlePrevious = () => {
+    if (isEvaluating || submitting) return;
     if (currentQuestionIndex > 0) {
       setCurrentQuestionIndex(prev => prev - 1);
       setCurrentAnswer(answers[currentQuestionIndex - 1]?.answerText || "");
       setError(null);
+      setFailedAction(null);
     }
   };
 
   const handleSkip = () => {
+    if (isEvaluating || submitting) return;
     if (currentQuestionIndex < questions.length - 1) {
       setCurrentQuestionIndex(prev => prev + 1);
       setCurrentAnswer(answers[currentQuestionIndex + 1]?.answerText || "");
       setError(null);
+      setFailedAction(null);
     } else {
       submitInterview(answers);
     }
@@ -266,7 +335,26 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
       {/* Main Content Area */}
       <div className="flex-1 w-full max-w-[1400px] mx-auto flex gap-6 pt-8 pb-4 px-8 overflow-hidden h-full relative">
         
-        {completed ? (
+        {isInvalidSession ? (
+          <div className="w-full max-w-lg mx-auto my-auto bg-white rounded-3xl border border-rose-200 p-8 text-center shadow-sm flex flex-col items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center text-xl">
+              ⚠️
+            </div>
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-900">Unable to Start Mock Interview</h3>
+              <p className="text-xs text-slate-600 font-medium mt-1.5 leading-relaxed">
+                Interview questions could not be loaded for this session. Please close and try again.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs transition cursor-pointer"
+            >
+              Return to Schedule
+            </button>
+          </div>
+        ) : completed ? (
           <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col py-8 overflow-y-auto">
             {/* ... Old completed view ... */}
             <div className="w-full flex flex-col gap-6 py-2">
@@ -295,7 +383,51 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
           <>
             {/* MAIN COLUMN */}
             <div className="flex-1 max-w-4xl mx-auto w-full flex flex-col gap-5 overflow-y-auto pr-2 pb-24 no-scrollbar h-full">
-              
+              {error && (
+                <div
+                  role="alert"
+                  className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span className="text-rose-600 font-bold text-sm leading-none mt-0.5">⚠️</span>
+                    <p className="text-xs font-semibold leading-relaxed break-words">{error}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {failedAction === "evaluate" && (
+                      <button
+                        type="button"
+                        onClick={handleNext}
+                        disabled={isEvaluating || submitting}
+                        className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold rounded-lg transition cursor-pointer disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
+                    )}
+                    {failedAction === "submit" && (
+                      <button
+                        type="button"
+                        onClick={() => submitInterview(answers)}
+                        disabled={submitting}
+                        className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold rounded-lg transition cursor-pointer disabled:opacity-50"
+                      >
+                        Retry Submit
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setFailedAction(null);
+                      }}
+                      className="text-rose-500 hover:text-rose-800 text-xs font-bold px-1.5 py-0.5 cursor-pointer"
+                      aria-label="Dismiss error"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Progress Card */}
               <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-[0_4px_20px_rgb(0,0,0,0.02)] flex items-center justify-between">
                 <div className="flex-1 pr-12">
@@ -363,8 +495,6 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
                   </div>
                 </div>
               </div>
-
-              {error && <p className="text-rose-500 text-xs font-bold bg-rose-50 p-3 rounded-xl border border-rose-100">{error}</p>}
             </div>
 
             {/* Bottom Floating Bar */}
@@ -373,7 +503,7 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
                 <div className="flex gap-3">
                   <button 
                     onClick={handlePrevious} 
-                    disabled={currentQuestionIndex === 0}
+                    disabled={currentQuestionIndex === 0 || isEvaluating || submitting}
                     className="px-5 py-2.5 border border-slate-200 rounded-xl text-[11px] font-extrabold text-slate-600 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"></path></svg>
@@ -381,7 +511,7 @@ const MockInterviewModal = ({ show, onClose, session, job, userInfo }) => {
                   </button>
                   <button 
                     onClick={handleSkip}
-                    disabled={currentQuestionIndex === questions.length - 1}
+                    disabled={isEvaluating || submitting}
                     className="px-5 py-2.5 border border-slate-200 rounded-xl text-[11px] font-extrabold text-slate-600 hover:bg-slate-50 flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg>

@@ -89,6 +89,7 @@ export default function Chatbot({ isTextChatOpen = false }) {
   const dispatchUserQueryRef = useRef(null);
   const selectedVoiceRef = useRef(selectedVoiceName);
   selectedVoiceRef.current = selectedVoiceName;
+  const speakCallIdRef = useRef(0);
 
   const setUnifiedState = useCallback((nextState) => {
     avatarStateRef.current = nextState;
@@ -124,7 +125,19 @@ export default function Chatbot({ isTextChatOpen = false }) {
       window.speechSynthesis.onvoiceschanged = updateVoices;
     }
 
+    // Check server neural TTS availability up front so fallback speech starts synchronously inside clicks
+    let cancelled = false;
+    axiosInstance
+      .get("/api/tts/status", { timeout: 2500 })
+      .then((res) => {
+        if (!cancelled && res?.data && res.data.available === false) {
+          audioEngineRef.current?.disableServerTtsFor(10 * 60 * 1000);
+        }
+      })
+      .catch(() => {});
+
     return () => {
+      cancelled = true;
       if ("speechSynthesis" in window) {
         window.speechSynthesis.onvoiceschanged = null;
       }
@@ -412,6 +425,7 @@ export default function Chatbot({ isTextChatOpen = false }) {
   // Immediate interruption & clean stop of speech audio + animation
   const cancelSpeakingAndReset = useCallback(
     (nextState = AVATAR_STATE.IDLE) => {
+      speakCallIdRef.current += 1;
       if (resumeListenTimerRef.current) {
         clearTimeout(resumeListenTimerRef.current);
         resumeListenTimerRef.current = null;
@@ -488,6 +502,8 @@ export default function Chatbot({ isTextChatOpen = false }) {
   // Audio-locked synchronized speech runner (server neural TTS -> Web Audio -> fallback)
   const speakText = useCallback(
     (text, onEnd) => {
+      const callId = ++speakCallIdRef.current;
+
       if (!text || typeof text !== "string" || !cleanForSpeech(text)) {
         isSpeakingRef.current = false;
         setIsSpeaking(false);
@@ -502,11 +518,11 @@ export default function Chatbot({ isTextChatOpen = false }) {
         resumeListenTimerRef.current = null;
       }
 
+      // Mark ref active immediately for interrupt guards, but show "Speaking..." only once audio starts
       isSpeakingRef.current = true;
-      setIsSpeaking(true);
-      setMicStatus("speaking");
-      setDebugText("Speaking...");
-      setUnifiedState(AVATAR_STATE.SPEAKING);
+      setIsSpeaking(false);
+      setMicStatus("thinking");
+      setDebugText("Preparing voice...");
 
       const sel = selectedVoiceRef.current || "";
       const neuralChoice = NEURAL_VOICES.find((nv) => nv.id === sel);
@@ -520,6 +536,7 @@ export default function Chatbot({ isTextChatOpen = false }) {
         fallbackVoiceName,
         speed: 1.0,
         onStart: () => {
+          if (callId !== speakCallIdRef.current) return;
           if (!isSessionActiveRef.current && avatarStateRef.current === AVATAR_STATE.INTERRUPTED) return;
           isSpeakingRef.current = true;
           setIsSpeaking(true);
@@ -528,6 +545,7 @@ export default function Chatbot({ isTextChatOpen = false }) {
           setUnifiedState(AVATAR_STATE.SPEAKING);
         },
         onEnd: () => {
+          if (callId !== speakCallIdRef.current) return;
           isSpeakingRef.current = false;
           setIsSpeaking(false);
           setUnifiedState(AVATAR_STATE.IDLE);
@@ -551,10 +569,11 @@ export default function Chatbot({ isTextChatOpen = false }) {
           }
         },
         onError: () => {
+          if (callId !== speakCallIdRef.current) return;
           isSpeakingRef.current = false;
           setIsSpeaking(false);
-          setUnifiedState(AVATAR_STATE.ERROR);
-          setMicStatus("error");
+          setUnifiedState(AVATAR_STATE.IDLE);
+          setMicStatus("idle");
           setDebugText("Audio playback unavailable. Text response shown in chat.");
           setIsTranscriptOpen(true);
         },
@@ -649,7 +668,9 @@ export default function Chatbot({ isTextChatOpen = false }) {
 
   const startSession = () => {
     audioEngineRef.current?.ensureAudioContext();
-    cancelSpeakingAndReset(AVATAR_STATE.IDLE);
+    if (isSpeakingRef.current) {
+      cancelSpeakingAndReset(AVATAR_STATE.IDLE);
+    }
     isSessionActiveRef.current = true;
     isAutoListeningRef.current = true;
     consecutiveErrorsRef.current = 0;
@@ -663,11 +684,8 @@ export default function Chatbot({ isTextChatOpen = false }) {
     setChatHistory([{ role: "ai", text: greeting }]);
     setIsLoading(false);
 
-    greetTimerRef.current = setTimeout(() => {
-      if (isSessionActiveRef.current) {
-        speakText(greeting);
-      }
-    }, 150);
+    // Invoke synchronously within click handler so Web Speech / Web Audio preserves user activation
+    speakText(greeting);
   };
 
   const endSession = () => {
@@ -1004,10 +1022,10 @@ export default function Chatbot({ isTextChatOpen = false }) {
                     <span className="w-2 h-2 rounded-full bg-white animate-pulse"></span>
                     <span>Assistant is speaking... (Tap to interrupt)</span>
                   </button>
-                ) : debugText === "Thinking of an answer..." || isLoading ? (
+                ) : micStatus === "thinking" || isLoading ? (
                   <div className="flex items-center gap-2 bg-blue-600/90 text-white px-4 py-1.5 rounded-full text-xs font-semibold shadow-xl border border-blue-400/40 backdrop-blur-md">
                     <span className="w-2.5 h-2.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                    <span>Thinking of an answer...</span>
+                    <span>{debugText === "Preparing voice..." ? "Preparing voice..." : "Thinking of an answer..."}</span>
                   </div>
                 ) : micStatus === "error" ? (
                   <button

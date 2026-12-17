@@ -34,6 +34,8 @@ const {
 } = require("../../../controllers/schoolAdmin/profileCompletionController"); // ✅ fixed path
 
 const { protectSchool } = require("../../../middlewares/protectSchool");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../../middlewares/authMiddleware");
+const requireOpsAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles("Operations Admin")];
 const { csvUpload, createUploader } = require("../../../utils/multer");
 const {
   requirePlatformFeature,
@@ -58,8 +60,8 @@ router.post(
 );
 router.post("/login", loginSchoolAdmin);
 router.get("/schooladmins", getAllSchoolAdmins);
-router.patch("/approve/:adminId", approveSchoolAdmin);
-router.patch("/reject/:adminId", rejectSchoolAdmin);
+router.patch("/approve/:adminId", ...requireOpsAdmin, approveSchoolAdmin);
+router.patch("/reject/:adminId", ...requireOpsAdmin, rejectSchoolAdmin);
 router.get("/profile", protectSchool, getSchoolAdminProfile);
 router.put(
   "/update-profile",

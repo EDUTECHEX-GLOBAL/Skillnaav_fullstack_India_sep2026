@@ -78,9 +78,11 @@ const SubscriptionOverview = () => {
     const fetchOverview = async () => {
       try {
         const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:5000";
+        const token = localStorage.getItem("adminToken");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
         const [res, schoolRes] = await Promise.all([
-          fetch(`${API_BASE}/api/admin/subscriptions/overview`),
-          fetch(`${API_BASE}/api/school-admin/schooladmins`).catch(() => ({ ok: false, json: () => [] }))
+          fetch(`${API_BASE}/api/admin/subscriptions/overview`, { headers }),
+          fetch(`${API_BASE}/api/school-admin/schooladmins`, { headers }).catch(() => ({ ok: false, json: () => [] }))
         ]);
         
         if (!res.ok) throw new Error(`HTTP ${res.status}`);

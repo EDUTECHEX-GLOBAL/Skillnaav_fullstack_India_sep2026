@@ -520,10 +520,28 @@ const DeleteTicketModal = ({
   );
 };
 
+const formatReplyPreview = (reply, allMessages = []) => {
+  if (!reply) return "";
+  const resolved =
+    typeof reply === "string"
+      ? allMessages.find((m) => String(m._id) === String(reply)) || null
+      : reply;
+  const txt = (resolved?.text || "").trim();
+  if (txt) {
+    return txt.length > 50 ? `${txt.slice(0, 50)}…` : txt;
+  }
+  const atts = resolved?.attachments || [];
+  if (atts.length > 0) {
+    return `📎 ${atts[0]?.filename || atts[0]?.name || "Attachment"}`;
+  }
+  return "Replied message";
+};
+
 // ─── Chat Bubble ──────────────────────────────────────────────────────────────
 const ChatBubble = ({
   msg,
   user,
+  allMessages,
   onReply,
   onDelete,
   deletingMessage,
@@ -609,10 +627,10 @@ const ChatBubble = ({
         >
           {msg.replyTo && (
             <div
-              className="mb-1.5 p-1.5 border-l-2 border-white/50 pl-2 bg-white/10 rounded opacity-80"
+              className="mb-1.5 p-1.5 border-l-2 border-white/60 pl-2 bg-white/15 rounded text-white/95 break-words"
               style={{ fontSize: "0.68rem" }}
             >
-              {msg.replyTo.text?.substring(0, 50)}…
+              {formatReplyPreview(msg.replyTo, allMessages)}
             </div>
           )}
           {showText ? (
@@ -1615,7 +1633,13 @@ const PartnerSupport = () => {
         fd,
         { headers: hdrs() },
       );
-      const serverMsg = res.data.message;
+      const rawServerMsg = res.data.message;
+      const serverMsg =
+        rawServerMsg &&
+        savedReply &&
+        (!rawServerMsg.replyTo || typeof rawServerMsg.replyTo === "string")
+          ? { ...rawServerMsg, replyTo: savedReply }
+          : rawServerMsg;
       setMessages((p) => ({
         ...p,
         [selTicket._id]: dedupMessages(
@@ -1756,6 +1780,24 @@ const PartnerSupport = () => {
   const list = isEsc ? escTickets : ownTickets;
   const ownUnread = ownTickets.filter((t) => t.unread).length;
   const escUnread = escTickets.filter((t) => t.unread).length;
+  const tabStats = {
+    total: list.length,
+    open: list.filter((t) => t.status === "open").length,
+    inProgress: list.filter((t) => t.status === "in-progress").length,
+    resolved: list.filter(
+      (t) => t.status === "resolved" || t.status === "closed",
+    ).length,
+    urgent: list.filter(
+      (t) =>
+        t.priority === "urgent" &&
+        t.status !== "closed" &&
+        t.status !== "resolved",
+    ).length,
+    unread: list.reduce(
+      (sum, t) => sum + (Number(t.unreadCount) || (t.unread ? 1 : 0)),
+      0,
+    ),
+  };
 
   const INNER = [
     { id: "all", label: `All (${list.length})` },
@@ -2132,11 +2174,13 @@ const PartnerSupport = () => {
 
         {/* RIGHT: Conversation & Details */}
         <div
-          className={`flex-1 flex overflow-hidden bg-white ${mobilePanel === "chat" ? "flex" : "hidden lg:flex"}`}
+          className={`flex-1 overflow-hidden bg-white ${mobilePanel === "chat" || mobilePanel === "detail" ? "flex" : "hidden lg:flex"}`}
         >
           {selTicket ? (
             <>
-              <div className="bg-white flex flex-col overflow-hidden flex-1 border-r border-gray-200">
+              <div
+                className={`bg-white flex-col overflow-hidden flex-1 border-r border-gray-200 ${mobilePanel === "detail" ? "hidden lg:flex" : "flex"}`}
+              >
                 {/* Chat Header */}
                 <div
                   className={`p-3 border-b border-gray-200 flex-shrink-0 ${isEsc ? "bg-gradient-to-r from-orange-50 to-red-50" : "bg-gradient-to-r from-indigo-50 to-blue-50"}`}
@@ -2275,6 +2319,7 @@ const PartnerSupport = () => {
                           key={`msg-${msg._id}`}
                           msg={msg}
                           user={user}
+                          allMessages={messages[selTicket._id] || []}
                           onReply={setReplyTo}
                           onDelete={handleDelete}
                           deletingMessage={deletingMsg}
@@ -2295,9 +2340,11 @@ const PartnerSupport = () => {
                   <>
                     {replyTo && (
                       <div className="px-3 py-1.5 bg-indigo-50 border-t border-indigo-100 flex items-center justify-between flex-shrink-0">
-                        <div className="flex items-center text-xs text-indigo-700 gap-1.5">
-                          <FaReply className="w-3 h-3" />
-                          Replying: "{replyTo.text?.substring(0, 50)}…"
+                        <div className="flex items-center text-xs text-indigo-700 gap-1.5 min-w-0">
+                          <FaReply className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            Replying: &ldquo;{formatReplyPreview(replyTo)}&rdquo;
+                          </span>
                         </div>
                         <button
                           onClick={() => setReplyTo(null)}
@@ -2775,37 +2822,37 @@ const PartnerSupport = () => {
                 {[
                   {
                     label: "Total",
-                    value: stats.total,
+                    value: tabStats.total,
                     icon: <FaInbox className="w-4 h-4" />,
                     color: isEsc ? "orange" : "indigo",
                   },
                   {
                     label: "Open",
-                    value: stats.open,
+                    value: tabStats.open,
                     icon: <FaClock className="w-4 h-4" />,
                     color: "green",
                   },
                   {
                     label: "In Progress",
-                    value: stats.inProgress,
+                    value: tabStats.inProgress,
                     icon: <FaHourglassHalf className="w-4 h-4" />,
                     color: "blue",
                   },
                   {
                     label: "Resolved",
-                    value: stats.resolved,
+                    value: tabStats.resolved,
                     icon: <FaCheckCircle className="w-4 h-4" />,
                     color: "purple",
                   },
                   {
                     label: "Urgent",
-                    value: stats.urgent,
+                    value: tabStats.urgent,
                     icon: <FaExclamationTriangle className="w-4 h-4" />,
                     color: "red",
                   },
                   {
                     label: "Unread",
-                    value: stats.unreadMessages,
+                    value: tabStats.unread,
                     icon: <FaEnvelope className="w-4 h-4" />,
                     color: "yellow",
                   },

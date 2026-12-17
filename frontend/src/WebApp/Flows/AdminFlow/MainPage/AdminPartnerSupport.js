@@ -877,7 +877,7 @@ function SearchFilterBar({
     (filters.category !== "All" ? 1 : 0);
 
   return (
-    <div style={{ fontFamily: "'DM Sans','Segoe UI',sans-serif" }}>
+    <div style={{ fontFamily: "'Poppins', sans-serif" }}>
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
         <div
           className="w-full sm:w-auto sm:flex-1 min-w-0"

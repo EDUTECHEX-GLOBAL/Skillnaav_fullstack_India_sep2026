@@ -56,14 +56,38 @@ export function splitIntoSpeechChunks(text, maxChars = 260) {
     }
     const clauses = sent.split(/(?<=[,;:])\s+/).map((c) => c.trim()).filter(Boolean);
     let buffer = "";
+    const pushOversized = (piece) => {
+      if (piece.length <= maxChars) {
+        chunks.push(piece);
+        return;
+      }
+      const words = piece.split(/\s+/).filter(Boolean);
+      let wordBuf = "";
+      for (const w of words) {
+        if (!wordBuf) wordBuf = w;
+        else if (wordBuf.length + 1 + w.length <= maxChars) wordBuf += " " + w;
+        else {
+          chunks.push(wordBuf);
+          wordBuf = w;
+        }
+      }
+      if (wordBuf) chunks.push(wordBuf);
+    };
+
     for (const clause of clauses) {
       if (!buffer) {
-        buffer = clause;
+        if (clause.length > maxChars) pushOversized(clause);
+        else buffer = clause;
       } else if (buffer.length + 1 + clause.length <= maxChars) {
         buffer += " " + clause;
       } else {
         chunks.push(buffer);
-        buffer = clause;
+        if (clause.length > maxChars) {
+          pushOversized(clause);
+          buffer = "";
+        } else {
+          buffer = clause;
+        }
       }
     }
     if (buffer) chunks.push(buffer);
@@ -74,37 +98,51 @@ export function splitIntoSpeechChunks(text, maxChars = 260) {
 /**
  * Rank browser SpeechSynthesis voices for high clarity when used as fallback.
  */
-export function pickBestVoice(voices, preferredName = null) {
+export function pickBestVoice(voices, preferredName = null, opts = {}) {
   if (!voices || voices.length === 0) return null;
-  if (preferredName) {
-    const exact = voices.find((v) => v.name === preferredName);
+  const { excludeNames = null, preferLocalOnly = false } = opts || {};
+
+  let pool = voices;
+  if (excludeNames && excludeNames.size > 0) {
+    const filtered = pool.filter((v) => !excludeNames.has(v.name));
+    if (filtered.length > 0) pool = filtered;
+  }
+  if (preferLocalOnly) {
+    const localPool = pool.filter((v) => v.localService);
+    if (localPool.length > 0) pool = localPool;
+  }
+
+  if (preferredName && (!excludeNames || !excludeNames.has(preferredName))) {
+    const exact = pool.find((v) => v.name === preferredName);
     if (exact) return exact;
   }
 
-  const scored = voices.map((v) => {
+  const scored = pool.map((v) => {
     let score = 0;
     const name = v.name || "";
     const lang = v.lang || "";
 
-    if (/Natural|Online/i.test(name)) score += 100;
+    if (v.localService) score += 25;
+    if (/Natural|Online/i.test(name)) score += 90;
     if (name.includes("Google UK English Male")) score += 85;
     else if (name.includes("Google US English")) score += 80;
-    else if (name.includes("Google English India") || name.includes("हिन्दी")) score += 75;
+    else if (name.includes("Google English India")) score += 75;
 
     if (lang === "en-IN" || lang === "en_IN") {
       score += 55;
       if (/Prabhat|Ravi|Neerja|Madhav/i.test(name)) score += 20;
     }
-    if (lang.startsWith("en")) score += 30;
-    if (/David|Mark|Zira/i.test(name) && !/Natural|Online/i.test(name)) score -= 40;
-    if (/Male|Guy|George|James|Ryan|Prabhat/i.test(name)) score += 15;
+    if (lang.startsWith("en")) score += 35;
+    else score -= 60;
+    if (/David|Mark|Zira/i.test(name) && !/Natural|Online/i.test(name)) score -= 25;
+    if (/Male|Guy|George|James|Ryan|Prabhat|Ravi/i.test(name)) score += 15;
     if (/Female|Zira|Susan|Hazel|Samantha/i.test(name)) score -= 10;
 
     return { voice: v, score };
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.voice || voices[0];
+  return scored[0]?.voice || pool[0] || voices[0];
 }
 
 /**
@@ -123,6 +161,8 @@ export class AudioSpeechEngine {
     this.activeSources = new Set();
     this.activeAbortControllers = new Set();
     this.pendingTimers = new Set();
+    this.pendingIntervals = new Set();
+    this.brokenVoices = new Set();
 
     // Live playback sync metadata read at 60fps by AvatarCanvas
     this.isSpeaking = false;
@@ -172,10 +212,17 @@ export class AudioSpeechEngine {
 
     if (this.ctx.state === "suspended") {
       try {
-        await this.ctx.resume();
+        await Promise.race([
+          this.ctx.resume(),
+          new Promise((resolve) => setTimeout(resolve, 300)),
+        ]);
       } catch (_) {}
     }
     return this.ctx;
+  }
+
+  disableServerTtsFor(ms = 10 * 60 * 1000) {
+    this.serverTtsDisabledUntil = Math.max(this.serverTtsDisabledUntil, Date.now() + ms);
   }
 
   _trackTimer(id) {
@@ -183,9 +230,16 @@ export class AudioSpeechEngine {
     return id;
   }
 
+  _trackInterval(id) {
+    this.pendingIntervals.add(id);
+    return id;
+  }
+
   _clearTimers() {
     for (const id of this.pendingTimers) clearTimeout(id);
     this.pendingTimers.clear();
+    for (const id of this.pendingIntervals) clearInterval(id);
+    this.pendingIntervals.clear();
   }
 
   /**
@@ -215,7 +269,9 @@ export class AudioSpeechEngine {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.__currentAssistantUtterance = null;
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch (_) {}
     }
 
@@ -329,131 +385,153 @@ export class AudioSpeechEngine {
       return;
     }
 
-    const ctx = await this.ensureAudioContext();
-    const canTryServer = ctx && Date.now() > this.serverTtsDisabledUntil;
+    const canTryServer = Date.now() > this.serverTtsDisabledUntil;
 
     if (canTryServer) {
-      try {
-        // Prefetch pipeline: start fetching chunk 0 + chunk 1 concurrently for instant gapless flow.
-        // Always catch inside the stored promise so an unselected prefetch never leaks an unhandled rejection.
-        const decodedPromises = chunks.map(() => null);
-        const startFetch = (idx) => {
-          if (idx >= chunks.length || decodedPromises[idx] || this.turnId !== localTurnId) return;
-          decodedPromises[idx] = this._fetchAndDecodeChunk(
-            chunks[idx],
-            { ttsUrl, token, voice: serverVoice, speed },
-            localTurnId
-          ).then(
-            (buffer) => ({ buffer, error: null }),
-            (error) => ({ buffer: null, error })
-          );
-        };
+      const ctx = await this.ensureAudioContext();
+      if (this.turnId !== localTurnId) return;
 
-        startFetch(0);
-        if (chunks.length > 1) startFetch(1);
-
-        const firstResult = await decodedPromises[0];
-        if (this.turnId !== localTurnId) return;
-        if (firstResult?.error) throw firstResult.error;
-        const firstPayload = firstResult?.buffer;
-        const firstBuf = firstPayload?.audioBuffer || firstPayload;
-        if (!firstBuf) throw new Error("Empty decoded buffer");
-
-        this.isSpeaking = true;
-        this.fallbackMode = false;
-        onStart?.();
-
-        let nextStartTime = ctx.currentTime + 0.025;
-        let finalScheduledSource = null;
-        let allScheduled = false;
-
-        const attachOnEnded = (src) => {
-          src.onended = () => {
-            this.activeSources.delete(src);
-            if (allScheduled && src === finalScheduledSource && this.turnId === localTurnId) {
-              this.isSpeaking = false;
-              this.scheduledChunks = [];
-              this.activeChunkTimeline = null;
-              onEnd?.();
-            }
+      if (ctx && ctx.state === "running") {
+        let spokenChunksCount = 0;
+        try {
+          // Prefetch pipeline: start fetching chunk 0 + chunk 1 concurrently for instant gapless flow.
+          // Always catch inside the stored promise so an unselected prefetch never leaks an unhandled rejection.
+          const decodedPromises = chunks.map(() => null);
+          const startFetch = (idx) => {
+            if (idx >= chunks.length || decodedPromises[idx] || this.turnId !== localTurnId) return;
+            decodedPromises[idx] = this._fetchAndDecodeChunk(
+              chunks[idx],
+              { ttsUrl, token, voice: serverVoice, speed },
+              localTurnId
+            ).then(
+              (buffer) => ({ buffer, error: null }),
+              (error) => ({ buffer: null, error })
+            );
           };
-        };
 
-        for (let i = 0; i < chunks.length; i++) {
+          startFetch(0);
+          if (chunks.length > 1) startFetch(1);
+
+          const firstResult = await decodedPromises[0];
           if (this.turnId !== localTurnId) return;
-          // Keep 1-2 chunks pre-decoded ahead of playback
-          if (i + 2 < chunks.length) startFetch(i + 2);
+          if (firstResult?.error) throw firstResult.error;
+          const firstPayload = firstResult?.buffer;
+          const firstBuf = firstPayload?.audioBuffer || firstPayload;
+          if (!firstBuf) throw new Error("Empty decoded buffer");
 
-          let chunkPayload = firstPayload;
-          if (i > 0) {
-            const res = await decodedPromises[i];
+          this.isSpeaking = true;
+          this.fallbackMode = false;
+          onStart?.();
+
+          let nextStartTime = ctx.currentTime + 0.025;
+          let finalScheduledSource = null;
+          let allScheduled = false;
+
+          const attachOnEnded = (src) => {
+            src.onended = () => {
+              this.activeSources.delete(src);
+              if (allScheduled && src === finalScheduledSource && this.turnId === localTurnId) {
+                this.isSpeaking = false;
+                this.scheduledChunks = [];
+                this.activeChunkTimeline = null;
+                onEnd?.();
+              }
+            };
+          };
+
+          for (let i = 0; i < chunks.length; i++) {
             if (this.turnId !== localTurnId) return;
-            if (res?.error) throw res.error;
-            chunkPayload = res?.buffer || null;
+            // Keep 1-2 chunks pre-decoded ahead of playback
+            if (i + 2 < chunks.length) startFetch(i + 2);
+
+            let chunkPayload = firstPayload;
+            if (i > 0) {
+              const res = await decodedPromises[i];
+              if (this.turnId !== localTurnId) return;
+              if (res?.error) throw res.error;
+              chunkPayload = res?.buffer || null;
+            }
+            const audioBuffer = chunkPayload?.audioBuffer || chunkPayload;
+            if (!audioBuffer) continue;
+
+            const startTime = Math.max(ctx.currentTime + 0.01, nextStartTime);
+            const timeline =
+              alignmentToVisemeTimeline(chunkPayload?.alignment, audioBuffer.duration) ||
+              textToVisemeTimeline(chunks[i], audioBuffer.duration);
+
+            const source = ctx.createBufferSource();
+            source.buffer = audioBuffer;
+            source.connect(this.compressor);
+
+            this.activeSources.add(source);
+            this.scheduledChunks.push({
+              index: i,
+              text: chunks[i],
+              startTime,
+              endTime: startTime + audioBuffer.duration,
+              duration: audioBuffer.duration,
+              timeline,
+            });
+
+            finalScheduledSource = source;
+            attachOnEnded(source);
+            source.start(startTime);
+            spokenChunksCount = i + 1;
+            onChunk?.(i, chunks[i]);
+            nextStartTime = startTime + audioBuffer.duration;
           }
-          const audioBuffer = chunkPayload?.audioBuffer || chunkPayload;
-          if (!audioBuffer) continue;
 
-          const startTime = Math.max(ctx.currentTime + 0.01, nextStartTime);
-          const timeline =
-            alignmentToVisemeTimeline(chunkPayload?.alignment, audioBuffer.duration) ||
-            textToVisemeTimeline(chunks[i], audioBuffer.duration);
-
-          const source = ctx.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(this.compressor);
-
-          this.activeSources.add(source);
-          this.scheduledChunks.push({
-            index: i,
-            text: chunks[i],
-            startTime,
-            endTime: startTime + audioBuffer.duration,
-            duration: audioBuffer.duration,
-            timeline,
-          });
-
-          finalScheduledSource = source;
-          attachOnEnded(source);
-          source.start(startTime);
-          onChunk?.(i, chunks[i]);
-          nextStartTime = startTime + audioBuffer.duration;
-        }
-
-        allScheduled = true;
-        if (!finalScheduledSource && this.turnId === localTurnId) {
-          this.isSpeaking = false;
-          onEnd?.();
-        } else if (finalScheduledSource && !this.activeSources.has(finalScheduledSource) && this.turnId === localTurnId) {
-          this.isSpeaking = false;
+          allScheduled = true;
+          if (!finalScheduledSource && this.turnId === localTurnId) {
+            this.isSpeaking = false;
+            onEnd?.();
+          } else if (finalScheduledSource && !this.activeSources.has(finalScheduledSource) && this.turnId === localTurnId) {
+            this.isSpeaking = false;
+            this.scheduledChunks = [];
+            this.activeChunkTimeline = null;
+            onEnd?.();
+          }
+          return;
+        } catch (err) {
+          if (this.turnId !== localTurnId) return;
+          console.warn("[AudioSpeechEngine] Server TTS fallback triggered:", err?.message || err);
+          if (
+            err?.status === 401 ||
+            err?.status === 403 ||
+            err?.status === 404 ||
+            err?.status === 501 ||
+            err?.status === 503
+          ) {
+            // Back off server retries for 10 minutes when endpoint is unavailable/unconfigured
+            this.disableServerTtsFor(10 * 60 * 1000);
+          }
+          // Clean up any partial scheduled audio before clean Web Speech fallback
+          for (const src of this.activeSources) {
+            try {
+              src.onended = null;
+              src.stop(0);
+              src.disconnect();
+            } catch (_) {}
+          }
+          this.activeSources.clear();
           this.scheduledChunks = [];
-          this.activeChunkTimeline = null;
-          onEnd?.();
+          const remaining = spokenChunksCount > 0 ? chunks.slice(spokenChunksCount) : chunks;
+          if (remaining.length === 0) {
+            this.isSpeaking = false;
+            onEnd?.();
+            return;
+          }
+          this._speakWithWebSpeechFallback(remaining, {
+            localTurnId,
+            fallbackVoiceName,
+            speed,
+            onStart,
+            onChunk,
+            onEnd,
+            onError,
+          });
+          return;
         }
-        return;
-      } catch (err) {
-        if (this.turnId !== localTurnId) return;
-        console.warn("[AudioSpeechEngine] Server TTS fallback triggered:", err?.message || err);
-        if (
-          err?.status === 401 ||
-          err?.status === 403 ||
-          err?.status === 404 ||
-          err?.status === 501 ||
-          err?.status === 503
-        ) {
-          // Back off server retries briefly when endpoint is unavailable/unconfigured
-          this.serverTtsDisabledUntil = Date.now() + 60000;
-        }
-        // Clean up any partial scheduled audio before clean Web Speech fallback
-        for (const src of this.activeSources) {
-          try {
-            src.onended = null;
-            src.stop(0);
-            src.disconnect();
-          } catch (_) {}
-        }
-        this.activeSources.clear();
-        this.scheduledChunks = [];
       }
     }
 
@@ -476,23 +554,50 @@ export class AudioSpeechEngine {
       return;
     }
 
+    // Keep fallback chunks <= 140 chars to prevent Chromium's ~15s SpeechSynthesis stall bug
+    const fallbackChunks = chunks.flatMap((c) => splitIntoSpeechChunks(c, 140));
+    if (fallbackChunks.length === 0) {
+      this.isSpeaking = false;
+      onEnd?.();
+      return;
+    }
+
     this.fallbackMode = true;
     let startedNotified = false;
 
-    const speakChunkIdx = (idx) => {
+    const finishSuccess = () => {
       if (this.turnId !== localTurnId) return;
-      if (idx >= chunks.length) {
-        this.isSpeaking = false;
-        this.fallbackMode = false;
-        this.activeChunkTimeline = null;
+      this._clearTimers();
+      this.isSpeaking = false;
+      this.fallbackMode = false;
+      this.activeChunkTimeline = null;
+      onEnd?.();
+    };
+
+    const failPlayback = (err) => {
+      if (this.turnId !== localTurnId) return;
+      this._clearTimers();
+      this.isSpeaking = false;
+      this.fallbackMode = false;
+      this.activeChunkTimeline = null;
+      if (startedNotified) {
         onEnd?.();
+      } else {
+        onError?.(err instanceof Error ? err : new Error(String(err || "Speech playback failed")));
+      }
+    };
+
+    const speakChunkIdx = (idx, useLocalFallback = false) => {
+      if (this.turnId !== localTurnId) return;
+      if (idx >= fallbackChunks.length) {
+        finishSuccess();
         return;
       }
 
-      const chunkText = chunks[idx];
-      // Calibrated speaking rate (~10.5 chars/sec scaled by rate/speed, matched to live en-IN/UK voice timing)
+      const chunkText = fallbackChunks[idx];
+      // Calibrated speaking rate (~11.5 chars/sec scaled by rate/speed)
       const speechRate = Math.min(1.4, Math.max(0.75, 0.96 * speed));
-      const estDuration = Math.max(0.6, chunkText.length / (10.5 * speechRate));
+      const estDuration = Math.max(0.6, chunkText.length / (11.5 * speechRate));
       const timeline = textToVisemeTimeline(chunkText, estDuration);
 
       const utt = new SpeechSynthesisUtterance(chunkText);
@@ -502,26 +607,102 @@ export class AudioSpeechEngine {
       utt.volume = 1.0;
 
       const voices = window.speechSynthesis.getVoices() || [];
-      const chosen = pickBestVoice(voices, fallbackVoiceName);
-      if (chosen) utt.voice = chosen;
+      const chosen = pickBestVoice(voices, useLocalFallback ? null : fallbackVoiceName, {
+        excludeNames: this.brokenVoices,
+        preferLocalOnly: useLocalFallback,
+      });
+      if (chosen) {
+        utt.voice = chosen;
+        if (chosen.lang) utt.lang = chosen.lang;
+      } else {
+        utt.lang = "en-IN";
+      }
+
+      let chunkSettled = false;
+      let hasStarted = false;
+      let startPerf = 0;
+      let startWatchdog = null;
+      let endMonitor = null;
+
+      const clearWatchdogs = () => {
+        if (startWatchdog) {
+          clearTimeout(startWatchdog);
+          this.pendingTimers.delete(startWatchdog);
+          startWatchdog = null;
+        }
+        if (endMonitor) {
+          clearInterval(endMonitor);
+          this.pendingIntervals.delete(endMonitor);
+          endMonitor = null;
+        }
+      };
+
+      const retryWithLocalVoice = (reason) => {
+        if (chunkSettled || this.turnId !== localTurnId) return;
+        chunkSettled = true;
+        clearWatchdogs();
+        if (chosen?.name) this.brokenVoices.add(chosen.name);
+        try {
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+          }
+        } catch (_) {}
+        if (!useLocalFallback) {
+          console.warn("[AudioSpeechEngine] Retrying speech with local browser voice:", reason);
+          this._trackTimer(setTimeout(() => speakChunkIdx(idx, true), 80));
+        } else {
+          failPlayback(new Error(reason || "Browser speech synthesis did not start"));
+        }
+      };
 
       utt.onstart = () => {
-        if (this.turnId !== localTurnId) return;
-        const now = performance.now();
+        if (chunkSettled || this.turnId !== localTurnId) return;
+        hasStarted = true;
+        startPerf = performance.now();
+        if (startWatchdog) {
+          clearTimeout(startWatchdog);
+          this.pendingTimers.delete(startWatchdog);
+          startWatchdog = null;
+        }
+
         this.isSpeaking = true;
         this.activeChunkTimeline = timeline;
         this.fallbackDuration = estDuration;
-        this.fallbackAnchorPerf = now;
+        this.fallbackAnchorPerf = startPerf;
         this.fallbackAnchorElapsed = 0;
         if (!startedNotified) {
           startedNotified = true;
           onStart?.();
         }
         onChunk?.(idx, chunkText);
+
+        // End watchdog + Chrome pause keepalive so "Speaking..." can never hang indefinitely
+        const maxChunkMs = Math.max(4500, estDuration * 2300 + 2500);
+        endMonitor = this._trackInterval(
+          setInterval(() => {
+            if (chunkSettled || this.turnId !== localTurnId) {
+              clearWatchdogs();
+              return;
+            }
+            if (typeof document !== "undefined" && !document.hidden && window.speechSynthesis.paused) {
+              try {
+                window.speechSynthesis.resume();
+              } catch (_) {}
+            }
+            const elapsedMs = performance.now() - startPerf;
+            const synthDone =
+              elapsedMs > 900 && !window.speechSynthesis.speaking && !window.speechSynthesis.pending;
+            if (elapsedMs >= maxChunkMs || synthDone) {
+              chunkSettled = true;
+              clearWatchdogs();
+              speakChunkIdx(idx + 1, useLocalFallback);
+            }
+          }, 400)
+        );
       };
 
       utt.onboundary = (e) => {
-        if (this.turnId !== localTurnId) return;
+        if (chunkSettled || this.turnId !== localTurnId) return;
         if (typeof e.charIndex === "number" && timeline.wordOffsets.length > 0) {
           let matched = timeline.wordOffsets[0];
           for (const wo of timeline.wordOffsets) {
@@ -540,34 +721,66 @@ export class AudioSpeechEngine {
       };
 
       utt.onend = () => {
-        if (this.turnId !== localTurnId) return;
-        speakChunkIdx(idx + 1);
+        if (chunkSettled || this.turnId !== localTurnId) return;
+        chunkSettled = true;
+        clearWatchdogs();
+        speakChunkIdx(idx + 1, useLocalFallback);
       };
 
       utt.onerror = (e) => {
-        if (this.turnId !== localTurnId) return;
-        if (e.error === "interrupted" || e.error === "canceled") return;
+        if (chunkSettled || this.turnId !== localTurnId) return;
+        if (e.error === "interrupted" || e.error === "canceled") {
+          chunkSettled = true;
+          clearWatchdogs();
+          return;
+        }
         console.warn("[AudioSpeechEngine] WebSpeech chunk notice:", e.error);
-        speakChunkIdx(idx + 1);
+        if (
+          !hasStarted &&
+          !useLocalFallback &&
+          chosen &&
+          ["network", "synthesis-failed", "audio-busy", "voice-unavailable", "language-unavailable"].includes(e.error)
+        ) {
+          retryWithLocalVoice(`WebSpeech error: ${e.error}`);
+          return;
+        }
+        chunkSettled = true;
+        clearWatchdogs();
+        if (!startedNotified && (e.error === "not-allowed" || e.error === "audio-busy")) {
+          failPlayback(new Error(`Speech playback blocked (${e.error})`));
+          return;
+        }
+        speakChunkIdx(idx + 1, useLocalFallback);
       };
+
+      // Guard against silent Chromium SpeechSynthesis hangs where neither onstart nor onerror fires
+      startWatchdog = this._trackTimer(
+        setTimeout(() => {
+          if (!hasStarted && !chunkSettled && this.turnId === localTurnId) {
+            if (!useLocalFallback && chosen) {
+              retryWithLocalVoice("Voice start timeout");
+            } else {
+              failPlayback(new Error("Browser speech playback timed out"));
+            }
+          }
+        }, 1600)
+      );
 
       try {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         window.speechSynthesis.speak(utt);
       } catch (err) {
-        if (this.turnId === localTurnId) {
-          this.isSpeaking = false;
-          this.fallbackMode = false;
-          onError?.(err);
-        }
+        chunkSettled = true;
+        clearWatchdogs();
+        failPlayback(err);
       }
     };
 
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
       window.speechSynthesis.cancel();
-      this._trackTimer(setTimeout(() => speakChunkIdx(0), 60));
+      this._trackTimer(setTimeout(() => speakChunkIdx(0, false), 80));
     } else {
-      speakChunkIdx(0);
+      speakChunkIdx(0, false);
     }
   }
 

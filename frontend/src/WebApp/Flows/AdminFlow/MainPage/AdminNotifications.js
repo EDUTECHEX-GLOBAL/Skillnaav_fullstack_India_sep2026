@@ -12,8 +12,10 @@ import {
   faEllipsisV,
   faEnvelopeOpen,
   faEnvelope,
+  faLifeRing,
 } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
+import { io as ioClient } from "socket.io-client";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
 
 const AdminNotifications = () => {
@@ -23,7 +25,8 @@ const AdminNotifications = () => {
   const [filterTab, setFilterTab] = useState("all"); // "all" | "unread"
   const [openMenuId, setOpenMenuId] = useState(null);
   const navigate = useNavigate();
-  const { handleSelectTab } = useTabContext();
+  const { handleSelectTab, canAccessTab } = useTabContext();
+  const canViewInternshipFeed = canAccessTab("internship-posts");
 
   const fetchNotifications = useCallback(async ({ silent = false } = {}) => {
     try {
@@ -32,7 +35,7 @@ const AdminNotifications = () => {
       }
       setError("");
 
-      const [chatRes, doubtRes, inAppRes] = await Promise.all([
+      const [chatRes, doubtRes, helpRes, inAppRes] = await Promise.all([
         axios
           .get("/api/chats/unread/admin")
           .catch(() => ({ data: { totalUnread: 0, conversations: [] } })),
@@ -61,6 +64,9 @@ const AdminNotifications = () => {
               return { data: { totalUnread: 0, queries: [] } };
             }
           }),
+        axios
+          .get("/api/admin/help/chat/unread-summary")
+          .catch(() => ({ data: { totalUnread: 0, items: [] } })),
         axios
           .get("/api/notifications/admin")
           .catch(() => ({ data: { notifications: [] } })),
@@ -94,39 +100,56 @@ const AdminNotifications = () => {
 
       const list = [];
 
-      // 1. Doubts
-      queriesList.forEach((q) => {
-        const isUnread = (Number(q.unreadCountForAdmin) || 0) > 0;
+      // 1. Doubts & 2. Chat review (Operations & Super Admin only)
+      if (canViewInternshipFeed) {
+        queriesList.forEach((q) => {
+          const isUnread = (Number(q.unreadCountForAdmin) || 0) > 0;
+          list.push({
+            _id: `doubt-${q._id || q.internshipId}`,
+            kind: "doubt",
+            title: `${q.lastSenderRole === "partner" ? "Partner Reply" : "Student Doubt"} • ${q.jobTitle || "Internship"}`,
+            message: q.studentName
+              ? `${q.studentName}: "${q.lastMessage || "Question asked"}"`
+              : `"${q.lastMessage || "Question asked"}"`,
+            isRead: !isUnread,
+            unreadCount: q.unreadCountForAdmin || 0,
+            createdAt: q.lastMessageAt || new Date().toISOString(),
+            raw: q,
+          });
+        });
+
+        (chatRes.data?.conversations || []).forEach((c) => {
+          const isUnread = (Number(c.unreadCount) || 0) > 0;
+          list.push({
+            _id: `chat-${c.internshipId}`,
+            kind: "chat",
+            title: `Partner Chat • ${c.internship?.jobTitle || "Internship"}`,
+            message: c.latestMessage?.message || c.latestMessage?.fileName || "New message from Partner",
+            isRead: !isUnread,
+            unreadCount: c.unreadCount || 0,
+            createdAt: c.latestAt || new Date().toISOString(),
+            raw: c,
+          });
+        });
+      }
+
+      // 3. Internal Help Chat Messages
+      (helpRes.data?.items || []).forEach((h) => {
+        const isUnread = (Number(h.unreadCount) || 0) > 0;
+        if (!isUnread) return;
         list.push({
-          _id: `doubt-${q._id || q.internshipId}`,
-          kind: "doubt",
-          title: `${q.lastSenderRole === "partner" ? "Partner Reply" : "Student Doubt"} • ${q.jobTitle || "Internship"}`,
-          message: q.studentName
-            ? `${q.studentName}: "${q.lastMessage || "Question asked"}"`
-            : `"${q.lastMessage || "Question asked"}"`,
-          isRead: !isUnread,
-          unreadCount: q.unreadCountForAdmin || 0,
-          createdAt: q.lastMessageAt || new Date().toISOString(),
-          raw: q,
+          _id: `help-${h.staffAdminId || h._id}`,
+          kind: "help",
+          title: `Help Message • ${h.senderName} (${h.senderRole})`,
+          message: h.lastMessage || "New help message",
+          isRead: false,
+          unreadCount: h.unreadCount || 1,
+          createdAt: h.lastMessageAt || new Date().toISOString(),
+          raw: h,
         });
       });
 
-      // 2. Chat review
-      (chatRes.data?.conversations || []).forEach((c) => {
-        const isUnread = (Number(c.unreadCount) || 0) > 0;
-        list.push({
-          _id: `chat-${c.internshipId}`,
-          kind: "chat",
-          title: `Partner Chat • ${c.internship?.jobTitle || "Internship"}`,
-          message: c.latestMessage?.message || c.latestMessage?.fileName || "New message from Partner",
-          isRead: !isUnread,
-          unreadCount: c.unreadCount || 0,
-          createdAt: c.latestAt || new Date().toISOString(),
-          raw: c,
-        });
-      });
-
-      // 3. In-App Notifications
+      // 4. In-App Notifications
       (inAppRes.data?.notifications || []).forEach((n) => {
         list.push({
           _id: n._id,
@@ -149,15 +172,31 @@ const AdminNotifications = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canViewInternshipFeed]);
 
   useEffect(() => {
     fetchNotifications();
     const handleExternalSync = () => fetchNotifications({ silent: true });
     window.addEventListener("adminQueriesRead", handleExternalSync);
+    window.addEventListener("adminHelpUpdated", handleExternalSync);
+    window.addEventListener("adminNotificationsUpdated", handleExternalSync);
+
+    const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || "http://localhost:5000";
+    const socket = ioClient(SOCKET_URL, { withCredentials: true });
+    socket.on("connect", () => socket.emit("joinAdminRoom"));
+    socket.on("admin_help_updated", handleExternalSync);
+    socket.on("chatUnreadUpdated", handleExternalSync);
+    socket.on("internshipQueryMessage", handleExternalSync);
+
     const interval = setInterval(() => fetchNotifications({ silent: true }), 15000);
     return () => {
       window.removeEventListener("adminQueriesRead", handleExternalSync);
+      window.removeEventListener("adminHelpUpdated", handleExternalSync);
+      window.removeEventListener("adminNotificationsUpdated", handleExternalSync);
+      socket.off("admin_help_updated", handleExternalSync);
+      socket.off("chatUnreadUpdated", handleExternalSync);
+      socket.off("internshipQueryMessage", handleExternalSync);
+      socket.disconnect();
       clearInterval(interval);
     };
   }, [fetchNotifications]);
@@ -188,6 +227,13 @@ const AdminNotifications = () => {
             readerId: "admin",
           });
         }
+      } else if (item.kind === "help") {
+        const staffId =
+          item.raw?.staffAdminId || String(item._id).replace(/^help-/, "");
+        if (staffId) {
+          await axios.patch(`/api/admin/help/chat/read/${staffId}`);
+          window.dispatchEvent(new Event("adminHelpUpdated"));
+        }
       } else if (item.kind === "doubt") {
         await axios.patch("/api/internship-queries/admin/read", {
           internshipId: item.raw?.internshipId,
@@ -208,9 +254,10 @@ const AdminNotifications = () => {
       const isMessageItem =
         (typeof item === "object" &&
           item !== null &&
-          (item.kind === "chat" || item.kind === "doubt" || item.link?.includes("openDoubt"))) ||
+          (item.kind === "chat" || item.kind === "doubt" || item.kind === "help" || item.link?.includes("openDoubt"))) ||
         String(targetId).startsWith("doubt-") ||
-        String(targetId).startsWith("chat-");
+        String(targetId).startsWith("chat-") ||
+        String(targetId).startsWith("help-");
 
       setNotifications((prev) =>
         isMessageItem
@@ -243,15 +290,17 @@ const AdminNotifications = () => {
   const markAllRead = async () => {
     setNotifications((prev) =>
       prev
-        .filter((n) => n.kind !== "chat" && n.kind !== "doubt" && !n.link?.includes("openDoubt"))
+        .filter((n) => n.kind !== "chat" && n.kind !== "doubt" && n.kind !== "help" && !n.link?.includes("openDoubt"))
         .map((n) => ({ ...n, isRead: true, unreadCount: 0 }))
     );
     await Promise.allSettled([
       axios.put("/api/notifications/read-all", { userId: "admin" }),
       axios.patch("/api/chats/read-all/admin"),
       axios.patch("/api/internship-queries/admin/read", {}),
+      axios.patch("/api/admin/help/chat/read-all"),
     ]);
     window.dispatchEvent(new Event("adminNotificationsUpdated"));
+    window.dispatchEvent(new Event("adminHelpUpdated"));
   };
 
   const clearRead = async () => {
@@ -267,7 +316,7 @@ const AdminNotifications = () => {
   const handleDelete = async (item, e) => {
     e?.stopPropagation();
     setNotifications((prev) => prev.filter((n) => n._id !== item._id));
-    if (item.kind === "chat" || item.kind === "doubt") {
+    if (item.kind === "chat" || item.kind === "doubt" || item.kind === "help") {
       await persistNotificationRead(item);
     } else if (item._id) {
       await axios.delete(`/api/notifications/${item._id}`).catch(() => {});
@@ -281,6 +330,7 @@ const AdminNotifications = () => {
     }
 
     if (item.kind === "doubt") {
+      if (!canViewInternshipFeed) return;
       const internshipId = item.raw?.internshipId || item.raw?._id;
       if (internshipId) {
         sessionStorage.setItem("adminOpenDoubtsInternshipId", internshipId);
@@ -291,6 +341,7 @@ const AdminNotifications = () => {
         );
       }
     } else if (item.kind === "chat") {
+      if (!canViewInternshipFeed) return;
       const internshipId = item.raw?.internshipId || item.raw?.internship?._id;
       if (internshipId) {
         sessionStorage.setItem("adminOpenChatInternshipId", internshipId);
@@ -300,6 +351,17 @@ const AdminNotifications = () => {
           new CustomEvent("adminOpenInternshipChat", { detail: { internshipId } })
         );
       }
+    } else if (item.kind === "help") {
+      const staffId =
+        item.raw?.staffAdminId || String(item._id).replace(/^help-/, "");
+      if (staffId) {
+        sessionStorage.setItem("adminOpenHelpStaffId", staffId);
+      }
+      handleSelectTab("admin-help");
+      navigate("/admin-main-page/help");
+      window.dispatchEvent(
+        new CustomEvent("adminOpenHelpChat", { detail: { staffAdminId: staffId } })
+      );
     } else if (item.link) {
       if (item.link.startsWith("http")) {
         window.open(item.link, "_blank", "noopener,noreferrer");
@@ -446,6 +508,8 @@ const AdminNotifications = () => {
                             ? faGraduationCap
                             : item.kind === "chat"
                             ? faComments
+                            : item.kind === "help"
+                            ? faLifeRing
                             : faBell
                         }
                       />

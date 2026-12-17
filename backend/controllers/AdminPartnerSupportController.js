@@ -21,7 +21,7 @@
 
 const mongoose    = require("mongoose");
 const Ticket      = require("../models/Ticket");
-const { Message, decryptMessages } = require("../models/Message");
+const { Message, decryptMessage, decryptMessages } = require("../models/Message");
 const Partner     = require("../models/webapp-models/partnerModel");
 
 // ── Buffer conversion ─────────────────────────────────────────────────────────
@@ -78,7 +78,7 @@ const emit = {
 };
 
 const safeMsg = (msg) => {
-  const obj = msg.toObject ? msg.toObject() : { ...msg };
+  const obj = decryptMessage(msg.toObject ? msg.toObject() : { ...msg });
   obj.attachments = (obj.attachments || []).map(({ data: _omit, ...meta }) => ({
     ...meta,
     _id: meta._id ? meta._id.toString() : meta._id,
@@ -235,7 +235,10 @@ exports.getMessages = async (req, res) => {
     const ticket = await Ticket.findOne(allPartnerTicketBase({ _id: req.params.ticketId }));
     if (!ticket) return res.status(404).json({ message: "Ticket not found" });
 
-    const raw = await Message.find({ ticketId: ticket._id }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId: ticket._id })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
     const messages = decryptMessages(raw).map(msg => ({
       ...msg,
       attachments: (msg.attachments || []).map(({ data: _omit, ...meta }) => ({
@@ -275,6 +278,8 @@ exports.sendMessage = async (req, res) => {
       data:     f.buffer,
     }));
 
+    const validReplyTo = replyTo && mongoose.Types.ObjectId.isValid(replyTo) ? replyTo : undefined;
+
     // ── Step 1: Save to partner ticket ────────────────────────────────────────
     const message = await Message.create({
       ticketId:   ticket._id,
@@ -283,9 +288,13 @@ exports.sendMessage = async (req, res) => {
       senderRole: "admin",
       text:       text?.trim() || "",
       attachments,
-      replyTo:    replyTo || undefined,
+      replyTo:    validReplyTo,
       read:       false,
     });
+
+    if (message.replyTo) {
+      await message.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
 
     const newStatus = ticket.status === "open" ? "in-progress" : ticket.status;
     await Ticket.findByIdAndUpdate(ticket._id, {

@@ -11,6 +11,8 @@ const OfferLetter = require("../../models/webapp-models/offerLetterModel.js");
 const Partner = require("../../models/webapp-models/partnerModel.js");
 const InternshipSchedule = require("../../models/webapp-models/InternshipScheduleModel.js");
 const SuperAdminSettings = require("../../models/webapp-models/SuperAdminSettingsModel.js");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware.js");
+const requireOpsAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles("Operations Admin")];
 
 const isAdminApprovalRequired = async () => {
   const settings = await SuperAdminSettings.findOne()
@@ -184,7 +186,7 @@ router.get("/approved", async (req, res) => {
   }
 });
 // ─── GET all deleted internships (bin) ───────────────────────────────────────
-router.get("/bin", async (req, res) => {
+router.get("/bin", ...requireOpsAdmin, async (req, res) => {
   try {
     const { partnerId } = req.query;
     const filter = {
@@ -715,7 +717,7 @@ const formatEmailDate = (dateVal) => {
 };
 
 // ─── PATCH approve internship ─────────────────────────────────────────────────
-router.patch("/:id/approve", async (req, res) => {
+router.patch("/:id/approve", ...requireOpsAdmin, async (req, res) => {
   try {
     const internship = await InternshipPosting.findByIdAndUpdate(
       req.params.id,
@@ -838,7 +840,7 @@ router.patch("/:id/approve", async (req, res) => {
 });
 
 // ─── PATCH reject internship ──────────────────────────────────────────────────
-router.patch("/:id/reject", async (req, res) => {
+router.patch("/:id/reject", ...requireOpsAdmin, async (req, res) => {
   try {
     const internship = await InternshipPosting.findByIdAndUpdate(
       req.params.id,

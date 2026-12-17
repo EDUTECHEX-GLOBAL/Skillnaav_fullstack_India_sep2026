@@ -1,35 +1,65 @@
-import React from "react";
+import React, { useState } from "react";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import axios from "../../../api/axiosInstance";
-import { Link } from "react-router-dom";
 import partner2Image from "../../../assets-webapp/partner2_img.jpg";
+import { validateEmail } from "../../../utils/validators";
 
-// Validation schema for Formik
+// Validation schema for Formik using the shared email validator
 const validationSchema = Yup.object({
-  email: Yup.string().email("Invalid email address").required("Required"),
-  password: Yup.string()
-    .min(6, "Password must be at least 6 characters")
-    .required("Required"),
+  email: Yup.string().test("valid-email", function (value) {
+    const err = validateEmail(value);
+    if (err) {
+      return this.createError({ message: err });
+    }
+    return true;
+  }),
 });
 
 const PartnerFlow = () => {
   const navigate = useNavigate();
+  const [serverError, setServerError] = useState("");
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false);
 
-  // Function to handle form submission
-  const handleSubmit = async (values, { setSubmitting }) => {
-    try {
-      console.log("Submitting values:", values); // Log the submitted data
-      const response = await axios.post("/api/register", values);
-      console.log("Response:", response); // Log the response
+  // Handle Get Started submission (button click or Enter key)
+  const handleSubmit = async (values, { setSubmitting, setFieldError }) => {
+    setServerError("");
+    setAlreadyRegistered(false);
 
-      // Redirect to /register after successful account creation
-      navigate("/register");
-    } catch (error) {
-      console.error("Error creating account:", error);
+    const cleanedEmail = (values.email || "").trim().toLowerCase();
+    const validationErr = validateEmail(cleanedEmail);
+    if (validationErr) {
+      setFieldError("email", validationErr);
+      setSubmitting(false);
+      return;
     }
-    setSubmitting(false); // Ensure the form is not in a submitting state anymore
+
+    try {
+      const response = await axios.post("/api/partners/check-email", {
+        email: cleanedEmail,
+      });
+
+      if (response.data?.exists) {
+        setServerError(
+          response.data.message || "Email already registered. Please log in."
+        );
+        setAlreadyRegistered(true);
+        return;
+      }
+
+      navigate("/partner-create-account", { state: { email: cleanedEmail } });
+    } catch (error) {
+      const status = error.response?.status;
+      const msg = error.response?.data?.message;
+      if (status === 400 && msg) {
+        setFieldError("email", msg);
+      } else {
+        setServerError(msg || "Unable to verify email. Please try again.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -52,20 +82,55 @@ const PartnerFlow = () => {
             Please sign in to your account
           </h2>
 
+          {serverError && (
+            <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-sm flex flex-col gap-1.5">
+              <div>{serverError}</div>
+              {alreadyRegistered && (
+                <Link
+                  to="/partner/login"
+                  className="inline-block font-semibold text-teal-600 hover:underline"
+                >
+                  Go to Login &rarr;
+                </Link>
+              )}
+            </div>
+          )}
+
           <Formik
-            initialValues={{ email: "", password: "" }}
+            initialValues={{ email: "" }}
             validationSchema={validationSchema}
             onSubmit={handleSubmit}
           >
-            {({ isSubmitting }) => (
-              <Form>
+            {({ isSubmitting, errors, touched, handleChange, setFieldError }) => (
+              <Form noValidate>
                 <div className="mb-4">
-                  <Field
-                    type="email"
-                    name="email"
-                    placeholder="Email"
-                    className="w-full p-3 border border-gray-300 rounded-lg"
-                  />
+                  <Field name="email">
+                    {({ field }) => (
+                      <input
+                        {...field}
+                        type="email"
+                        name="email"
+                        placeholder="Email"
+                        autoComplete="email"
+                        onChange={(e) => {
+                          handleChange(e);
+                          if (serverError) {
+                            setServerError("");
+                            setAlreadyRegistered(false);
+                          }
+                          if (errors.email) {
+                            const nextErr = validateEmail(e.target.value);
+                            setFieldError("email", nextErr || undefined);
+                          }
+                        }}
+                        className={`w-full p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 ${
+                          touched.email && errors.email
+                            ? "border-red-400 bg-red-50/30"
+                            : "border-gray-300"
+                        }`}
+                      />
+                    )}
+                  </Field>
                   <ErrorMessage
                     name="email"
                     component="div"
@@ -73,27 +138,12 @@ const PartnerFlow = () => {
                   />
                 </div>
 
-                {/* <div className="mb-4">
-                  <Field
-                    type="password"
-                    name="password"
-                    placeholder="Password"
-                    className="w-full p-3 border border-gray-300 rounded-lg"
-                  />
-                  <ErrorMessage
-                    name="password"
-                    component="div"
-                    className="text-red-500 text-sm mt-1"
-                  />
-                </div> */}
-
                 <button
                   type="submit"
-                  onClick={() => navigate("/partner-create-account")}
                   disabled={isSubmitting}
-                  className="w-full bg-teal-500 text-white p-3 rounded-lg hover:bg-blue-600 mb-4"
+                  className="w-full bg-teal-500 text-white p-3 rounded-lg hover:bg-blue-600 disabled:bg-teal-300 transition-colors mb-4"
                 >
-                  Get Started
+                  {isSubmitting ? "Checking..." : "Get Started"}
                 </button>
               </Form>
             )}

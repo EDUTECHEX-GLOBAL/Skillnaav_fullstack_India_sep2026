@@ -48,7 +48,9 @@ const SchoolAdminSubscriptions = () => {
     const fetchSchools = async () => {
       try {
         const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:5000";
-        const res = await fetch(`${API_BASE}/api/school-admin/schooladmins`);
+        const token = localStorage.getItem("adminToken");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await fetch(`${API_BASE}/api/school-admin/schooladmins`, { headers });
         if (res.status === 404) {
           setSchools([]);
           return;

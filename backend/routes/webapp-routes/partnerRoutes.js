@@ -20,7 +20,8 @@ const {
   removeLogo, // ✅ NEW
 } = require("../../controllers/partnerController");
 const Partnerwebapp = require("../../models/webapp-models/partnerModel");
-const { authenticate } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
+const requireOpsAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles("Operations Admin")];
 const { profilePicUpload } = require('../../utils/multer'); // Assuming this import is correct
 const { imageUploader } = require("../../utils/multer");
 const { requirePlatformFeature } = require("../../middlewares/platformSettingsMiddleware");
@@ -44,8 +45,8 @@ router.put(
 );
 
 router.get("/partners", getAllPartners);
-router.patch("/approve/:partnerId", approvePartner);
-router.patch("/reject/:partnerId", rejectPartner);
+router.patch("/approve/:partnerId", ...requireOpsAdmin, approvePartner);
+router.patch("/reject/:partnerId", ...requireOpsAdmin, rejectPartner);
 router.post("/check-email", checkEmailExists);
 
 router.post('/request-password-reset', requestPasswordReset);         // Step 1

@@ -75,10 +75,10 @@ const AdminMainPageContent = () => {
   );
 };
 
-const AdminMainPage = () => (
-  <TabProvider>
-    <AdminMainPageContent />
-  </TabProvider>
-);
-
-export default AdminMainPage;
+export default function AdminMainPage() {
+  return (
+    <TabProvider>
+      <AdminMainPageContent />
+    </TabProvider>
+  );
+}

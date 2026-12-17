@@ -1,7 +1,8 @@
 // routes/internshipPaymentRoutes.js
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../../middlewares/authMiddleware');
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require('../../middlewares/authMiddleware');
+const requireFinanceAdmin = [authenticate, authorizeAdmin, authorizeAdminRoles('Finance Admin')];
 const {
   createRazorpayOrder,
   verifyRazorpayPayment,
@@ -23,10 +24,10 @@ router.get('/student/:studentId', getStudentPayments);
 
 // ─── Admin / Analytics ────────────────────────────────────────────────────────
 // Summary (totals only) for a specific internship
-router.get('/admin/internship/:internshipId', getPaymentsForInternship);
+router.get('/admin/internship/:internshipId', ...requireFinanceAdmin, getPaymentsForInternship);
 
 // Summary (totals only) for all internships of a partner
-router.get('/admin/partner/:partnerId', getPaymentsForPartner);
+router.get('/admin/partner/:partnerId', ...requireFinanceAdmin, getPaymentsForPartner);
 
 // Detailed list for a specific internship
 router.get('/:internshipId/payments', getPaymentsListForInternship);

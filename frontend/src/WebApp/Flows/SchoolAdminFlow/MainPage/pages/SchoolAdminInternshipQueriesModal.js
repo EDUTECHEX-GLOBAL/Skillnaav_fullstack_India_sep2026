@@ -9,6 +9,8 @@ import {
   FaBuilding,
   FaArrowLeft,
   FaSchool,
+  FaSyncAlt,
+  FaExclamationTriangle,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { getStoredSchoolAdminIdentity, resolveSchoolAdminIdAsync } from "../../utils/schoolAdminIdentity";
@@ -17,20 +19,47 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
   const [queries, setQueries] = useState([]);
   const [selectedQuery, setSelectedQuery] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [fetchedInternshipId, setFetchedInternshipId] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
   const [mobileView, setMobileView] = useState("list"); // "list" | "chat"
   const messagesEndRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const activeRequestIdRef = useRef(0);
 
   const { schoolAdminId, schoolAdminName } = getStoredSchoolAdminIdentity();
 
   const fetchQueries = useCallback(async () => {
-    if (!internship?._id) return;
-    const activeSchoolAdminId = schoolAdminId || (await resolveSchoolAdminIdAsync());
-    if (!activeSchoolAdminId) return;
+    if (!internship?._id) {
+      setQueries([]);
+      setSelectedQuery(null);
+      setErrorMsg("");
+      setLoading(false);
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++activeRequestIdRef.current;
 
     try {
       setLoading(true);
+      setErrorMsg("");
+
+      const activeSchoolAdminId = schoolAdminId || (await resolveSchoolAdminIdAsync());
+      if (reqId !== activeRequestIdRef.current || controller.signal.aborted) return;
+
+      if (!activeSchoolAdminId) {
+        setQueries([]);
+        setSelectedQuery(null);
+        setErrorMsg("Unable to identify School Admin account. Please refresh and try again.");
+        return;
+      }
+
       const token =
         localStorage.getItem("schoolAdminToken") ||
         sessionStorage.getItem("schoolAdminToken");
@@ -41,17 +70,21 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
             role: "schoolAdmin",
             schoolAdminId: activeSchoolAdminId,
           },
+          signal: controller.signal,
         }),
         token
           ? axios
               .get("/api/school-admin/students", {
                 headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal,
               })
               .catch(() => null)
           : Promise.resolve(null),
       ]);
 
-      const rawList = res.data?.queries || [];
+      if (reqId !== activeRequestIdRef.current) return;
+
+      const rawList = Array.isArray(res.data?.queries) ? res.data.queries : [];
       const enrolledStudents = Array.isArray(studentsRes?.data) ? studentsRes.data : null;
 
       // Restrict strictly to students enrolled under this school admin (defense-in-depth)
@@ -78,23 +111,67 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
           const found = list.find((q) => q._id === prev._id);
           return found || list[0];
         });
+        window.dispatchEvent(new CustomEvent("schoolAdminQueriesRead"));
       } else {
         setSelectedQuery(null);
       }
-      window.dispatchEvent(new CustomEvent("schoolAdminQueriesRead"));
     } catch (err) {
+      if (
+        err?.name === "CanceledError" ||
+        err?.name === "AbortError" ||
+        err?.code === "ERR_CANCELED" ||
+        reqId !== activeRequestIdRef.current
+      ) {
+        return;
+      }
       console.error("Error fetching queries for school admin:", err);
-      toast.error("Failed to load student doubts.");
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        "Failed to load student doubts.";
+      setErrorMsg(msg);
+      setQueries([]);
+      setSelectedQuery(null);
+      toast.error(msg);
     } finally {
-      setLoading(false);
+      if (reqId === activeRequestIdRef.current) {
+        setFetchedInternshipId(String(internship._id));
+        setLoading(false);
+      }
     }
   }, [internship?._id, schoolAdminId]);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchQueries();
+    if (!isOpen) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      activeRequestIdRef.current += 1;
+      setQueries([]);
+      setSelectedQuery(null);
+      setErrorMsg("");
+      setReplyText("");
+      setFetchedInternshipId("");
+      setLoading(false);
       setMobileView("list");
+      return;
     }
+
+    // Clear previous internship/student state immediately before fetching
+    setQueries([]);
+    setSelectedQuery(null);
+    setErrorMsg("");
+    setReplyText("");
+    setMobileView("list");
+    fetchQueries();
+
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
   }, [isOpen, fetchQueries]);
 
   useEffect(() => {
@@ -103,6 +180,7 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
 
   const handleSelectStudent = (query) => {
     setSelectedQuery(query);
+    setReplyText("");
     setMobileView("chat");
   };
 
@@ -146,6 +224,12 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
 
   if (!isOpen) return null;
 
+  const showLoading =
+    loading ||
+    (Boolean(internship?._id) &&
+      fetchedInternshipId !== String(internship._id) &&
+      !errorMsg);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-sm animate-fadeIn">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[650px] max-h-[94vh] flex flex-col overflow-hidden border border-gray-200">
@@ -184,14 +268,28 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
               </h3>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            style={{ backgroundColor: "rgba(255, 255, 255, 0.18)", color: "#ffffff" }}
-            className="w-9 h-9 rounded-full hover:bg-white/30 flex items-center justify-center transition-colors flex-shrink-0 cursor-pointer"
-            aria-label="Close"
-          >
-            <FaTimes size={16} />
-          </button>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={fetchQueries}
+              disabled={showLoading || !internship?._id}
+              style={{ backgroundColor: "rgba(255, 255, 255, 0.16)", color: "#ffffff" }}
+              className="w-9 h-9 rounded-full hover:bg-white/30 flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
+              title="Refresh doubts"
+              aria-label="Refresh doubts"
+            >
+              <FaSyncAlt size={13} className={showLoading ? "animate-spin" : ""} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{ backgroundColor: "rgba(255, 255, 255, 0.18)", color: "#ffffff" }}
+              className="w-9 h-9 rounded-full hover:bg-white/30 flex items-center justify-center transition-colors flex-shrink-0 cursor-pointer"
+              aria-label="Close"
+            >
+              <FaTimes size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Content Layout */}
@@ -215,9 +313,23 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-gray-100 min-h-0">
-              {loading ? (
-                <div className="flex items-center justify-center p-8">
-                  <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-emerald-600"></div>
+              {showLoading ? (
+                <div className="flex flex-col items-center justify-center p-8 gap-2.5">
+                  <div className="animate-spin rounded-full h-7 w-7 border-2 border-emerald-600 border-t-transparent"></div>
+                  <p className="text-xs font-medium text-slate-500">Loading student doubts...</p>
+                </div>
+              ) : errorMsg ? (
+                <div className="p-6 text-center space-y-2.5">
+                  <FaExclamationTriangle size={26} className="mx-auto text-rose-500" />
+                  <p className="text-xs font-semibold text-rose-700">{errorMsg}</p>
+                  <button
+                    type="button"
+                    onClick={fetchQueries}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
+                  >
+                    <FaSyncAlt size={11} />
+                    <span>Retry</span>
+                  </button>
                 </div>
               ) : queries.length === 0 ? (
                 <div className="p-8 text-center text-gray-400">
@@ -451,6 +563,26 @@ const SchoolAdminInternshipQueriesModal = ({ isOpen, onClose, internship }) => {
                   </p>
                 </form>
               </>
+            ) : showLoading ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-0">
+                <div className="animate-spin rounded-full h-8 w-8 border-2 border-emerald-600 border-t-transparent mb-3"></div>
+                <p style={{ color: "#64748b" }} className="text-sm font-semibold">
+                  Loading student doubts...
+                </p>
+              </div>
+            ) : errorMsg ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-0 space-y-3">
+                <FaExclamationTriangle size={34} className="text-rose-500" />
+                <p className="text-sm font-semibold text-rose-700">{errorMsg}</p>
+                <button
+                  type="button"
+                  onClick={fetchQueries}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
+                >
+                  <FaSyncAlt size={12} />
+                  <span>Retry</span>
+                </button>
+              </div>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-0">
                 <FaComments size={40} className="text-gray-300 mb-2" />

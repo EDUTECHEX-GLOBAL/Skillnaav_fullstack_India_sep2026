@@ -256,7 +256,7 @@ const PartnerLogin = () => {
           <p className="text-center text-sm mt-4">
             Don't have an account?{" "}
             <Link
-              to="/partner-create-account"
+              to="/partner"
               className="text-teal-500 hover:text-teal-700 font-semibold"
             >
               Sign up

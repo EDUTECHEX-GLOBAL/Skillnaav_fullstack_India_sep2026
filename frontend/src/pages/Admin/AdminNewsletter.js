@@ -17,7 +17,7 @@ const AdminNewsletter = () => {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(() =>
+  const [, setLastUpdated] = useState(() =>
     new Date().toLocaleTimeString("en-US", {
       hour: "2-digit",
       minute: "2-digit",

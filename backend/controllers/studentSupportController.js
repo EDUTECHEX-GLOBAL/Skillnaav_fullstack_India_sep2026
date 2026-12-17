@@ -26,6 +26,13 @@ const ALLOWED_MIME = [
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "text/plain",
+  "text/csv",
+  "application/csv",
+  "text/comma-separated-values",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/zip",
+  "application/x-zip-compressed",
   "image/png",
   "image/jpeg",
   "image/gif",
@@ -34,14 +41,14 @@ const ALLOWED_MIME = [
   "video/webm",
   "video/quicktime",
 ];
-const ALLOWED_EXT     = [".pdf", ".doc", ".docx", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".webm", ".mov"];
+const ALLOWED_EXT     = [".pdf", ".doc", ".docx", ".txt", ".csv", ".xls", ".xlsx", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".webm", ".mov"];
 const FILE_SIZE_LIMIT = 2 * 1024 * 1024;
 
 const fileFilter = (_req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
   if (ALLOWED_MIME.includes(file.mimetype) || ALLOWED_EXT.includes(ext))
     return cb(null, true);
-  cb(new Error(`File type not allowed: "${file.originalname}". Only PDF, Word, Text, screenshots/images, and videos are accepted.`), false);
+  cb(new Error(`File type not allowed: "${file.originalname}". Only PDF, Word, CSV, Excel, Text, ZIP, images, and videos are accepted.`), false);
 };
 
 const upload = multer({
@@ -285,7 +292,10 @@ exports.getMessages = async (req, res) => {
     // Ticket auth-check + messages load in parallel
     const [ticket, raw] = await Promise.all([
       Ticket.findOne({ _id: ticketId, studentId: req.user._id }).lean(),
-      Message.find({ ticketId }).sort({ createdAt: 1 }).lean(),
+      Message.find({ ticketId })
+        .sort({ createdAt: 1 })
+        .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+        .lean(),
     ]);
 
     if (!ticket)

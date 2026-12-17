@@ -5,7 +5,11 @@ import ProctoringWarningBanner from "./ProctoringWarningBanner";
 import DetailedAssessmentResults from "./DetailedAssessmentResults"; // ✨ NEW
 import { loadFaceApi } from "../../../../utils/faceApiLoader";
 
-const ProctoredAssessment = ({ assessment, studentId, onClose }) => {
+const ProctoredAssessment = ({ assessment, studentId, onClose, onCompleted }) => {
+  const onCompletedRef = useRef(onCompleted);
+  useEffect(() => {
+    onCompletedRef.current = onCompleted;
+  }, [onCompleted]);
   const [answers, setAnswers] = useState(
     Array(assessment.questions.length).fill(null)
   );
@@ -72,6 +76,7 @@ const ProctoredAssessment = ({ assessment, studentId, onClose }) => {
         if (res.data.submission) {
           setSubmission(res.data.submission);
           setShowResults(true);
+          onCompletedRef.current?.(res.data.submission);
         }
       } catch (err) {
         // No submission found — that's fine
@@ -313,7 +318,12 @@ const ProctoredAssessment = ({ assessment, studentId, onClose }) => {
       await exitFullscreen();
 
       // ✅ Notify parent components that assessment was completed
-      window.dispatchEvent(new CustomEvent("assessmentCompleted"));
+      onCompletedRef.current?.(res.data.submission);
+      window.dispatchEvent(
+        new CustomEvent("assessmentCompleted", {
+          detail: { assessmentId: assessment._id, submission: res.data.submission },
+        })
+      );
     } catch (err) {
       console.error(err);
       if (
@@ -329,6 +339,12 @@ const ProctoredAssessment = ({ assessment, studentId, onClose }) => {
           setShowResults(true);
           stopProctoring();
           await exitFullscreen();
+          onCompletedRef.current?.(res.data.submission);
+          window.dispatchEvent(
+            new CustomEvent("assessmentCompleted", {
+              detail: { assessmentId: assessment._id, submission: res.data.submission },
+            })
+          );
         } catch (fetchErr) {
           console.error("Error fetching existing submission:", fetchErr);
         }

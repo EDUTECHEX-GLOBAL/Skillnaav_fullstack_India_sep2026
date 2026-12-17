@@ -4,7 +4,7 @@
 const express = require("express");
 const router  = express.Router();
 const ctrl    = require("../../controllers/adminSupportController");
-const { authenticate, authorizeAdmin } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FILE ROUTES — authenticate only (no authorizeAdmin)
@@ -23,6 +23,7 @@ router.get("/file/:attachmentId/preview", authenticate, ctrl.previewFile);
 // ─────────────────────────────────────────────────────────────────────────────
 router.use(authenticate);
 router.use(authorizeAdmin);
+router.use(authorizeAdminRoles("Support Admin"));
 
 // Stats
 router.get("/stats", ctrl.getStats);

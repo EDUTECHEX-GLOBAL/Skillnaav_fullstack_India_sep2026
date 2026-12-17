@@ -10,6 +10,8 @@ const {
   resetPassword,
   requestChangePasswordOtp,
   changePassword,
+  createAdminToken,
+  getSecuritySettings,
 } = require("../../controllers/adminController");
 const {
   authenticate,
@@ -17,6 +19,7 @@ const {
 } = require("../../middlewares/authMiddleware");
 const Admin = require("../../models/webapp-models/adminModel");
 const bcrypt = require("bcryptjs");
+const { validateEmailBackend } = require("../../utils/emailValidator");
 const router = express.Router();
 
 const STAFF_ROLES = ["Operations Admin", "Support Admin", "Finance Admin"];
@@ -44,8 +47,36 @@ router.post("/reset-password", resetPassword);
 router.post("/change-password-otp", authenticate, requestChangePasswordOtp);
 router.post("/change-password", authenticate, changePassword);
 
-// Get all admins
-router.get("/all", authenticate, authorizeAdmin, async (req, res) => {
+// Current authenticated administrator profile, authoritative role, & sliding session token
+router.get("/me", authenticate, authorizeAdmin, async (req, res) => {
+  try {
+    const securitySettings = await getSecuritySettings();
+    const rememberMe = Boolean(req.tokenPayload?.rememberMe);
+    const resolvedRole =
+      req.user.adminRole || (req.user.isAdmin ? "Super Admin" : "Support Admin");
+    const refreshedToken = createAdminToken(
+      { _id: req.user._id, isAdmin: req.user.isAdmin, role: resolvedRole },
+      securitySettings.sessionExpiry,
+      rememberMe,
+    );
+
+    res.json({
+      id: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      isAdmin: Boolean(req.user.isAdmin),
+      role: resolvedRole,
+      status: req.user.status || "Active",
+      pic: req.user.pic,
+      token: refreshedToken,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to refresh session." });
+  }
+});
+
+// Get all admins (Super Admin only)
+router.get("/all", authenticate, authorizeAdmin, requireSuperAdmin, async (req, res) => {
   try {
     const admins = await Admin.find()
       .select("name email role status isAdmin pic createdAt lastLogin")
@@ -67,27 +98,44 @@ router.post(
   async (req, res) => {
     try {
       const { name, email, password, role } = req.body;
+      const trimmedName = typeof name === "string" ? name.trim() : "";
       const normalizedEmail =
         typeof email === "string" ? email.trim().toLowerCase() : "";
 
-      if (!name?.trim() || !normalizedEmail || !password || !role) {
+      if (!trimmedName || !normalizedEmail || !password || !role) {
         return res
           .status(400)
           .json({
             message: "Name, email, temporary password, and role are required.",
           });
       }
-      if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-        return res
-          .status(400)
-          .json({ message: "Enter a valid email address." });
+      if (
+        trimmedName.length < 2 ||
+        trimmedName.length > 50 ||
+        !/^[A-Za-z][A-Za-z\s'.-]*$/.test(trimmedName)
+      ) {
+        return res.status(400).json({
+          message:
+            "Full name must be 2-50 characters, start with a letter, and contain only letters, spaces, hyphens, periods, or apostrophes.",
+        });
       }
-      if (password.length < 8) {
-        return res
-          .status(400)
-          .json({
-            message: "Temporary password must be at least 8 characters.",
-          });
+      const emailError = validateEmailBackend(normalizedEmail);
+      if (emailError) {
+        return res.status(400).json({ message: emailError });
+      }
+      if (
+        typeof password !== "string" ||
+        /\s/.test(password) ||
+        password.length < 8 ||
+        !/[A-Z]/.test(password) ||
+        !/[a-z]/.test(password) ||
+        !/[0-9]/.test(password) ||
+        !/[^A-Za-z0-9\s]/.test(password)
+      ) {
+        return res.status(400).json({
+          message:
+            "Temporary password must be at least 8 characters with no spaces and include uppercase, lowercase, number, and special character.",
+        });
       }
       if (!STAFF_ROLES.includes(role)) {
         return res
@@ -104,7 +152,7 @@ router.post(
           });
 
       const admin = await Admin.create({
-        name: name.trim(),
+        name: trimmedName,
         email: normalizedEmail,
         password: await bcrypt.hash(password, 10),
         role,

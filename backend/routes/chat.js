@@ -204,11 +204,17 @@ const OpenAI = require("openai");
 
 const ALLOWED_TTS_VOICES = new Set(["alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"]);
 let _openaiClient = null;
+let _openAiTtsDisabledUntil = 0;
+
 function getOpenAIClient() {
   if (!_openaiClient && process.env.OPENAI_API_KEY) {
     _openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   }
   return _openaiClient;
+}
+
+function isServerTtsAvailable() {
+  return Boolean(getOpenAIClient()) && Date.now() >= _openAiTtsDisabledUntil;
 }
 
 function normalizeTextForTTS(text) {
@@ -226,6 +232,11 @@ function normalizeTextForTTS(text) {
     .trim();
 }
 
+// GET /api/tts/status (Lightweight capability check so clients avoid dead TTS round-trips)
+router.get("/tts/status", (req, res) => {
+  return res.json({ available: isServerTtsAvailable() });
+});
+
 // POST /api/tts (Neural server-side TTS returning MP3 for Web Audio API + real-time viseme sync)
 router.post("/tts", async (req, res) => {
   const { text = "", voice = "onyx", speed = 1.0 } = req.body || {};
@@ -235,8 +246,12 @@ router.post("/tts", async (req, res) => {
   }
 
   const client = getOpenAIClient();
-  if (!client) {
-    return res.status(503).json({ error: "Server TTS key not configured", fallback: true });
+  if (!client || Date.now() < _openAiTtsDisabledUntil) {
+    return res.status(503).json({
+      error: client ? "Server TTS key unavailable" : "Server TTS key not configured",
+      code: "TTS_UNAVAILABLE",
+      fallback: true,
+    });
   }
 
   const chosenVoice = ALLOWED_TTS_VOICES.has(String(voice).toLowerCase())
@@ -271,8 +286,13 @@ router.post("/tts", async (req, res) => {
     return res.send(audioBuffer);
   } catch (err) {
     clearTimeout(timeoutId);
+    const status = err?.status || err?.response?.status;
+    if (status === 401 || status === 403) {
+      // Back off auth-invalid OpenAI TTS requests for 10 minutes instead of failing every chunk
+      _openAiTtsDisabledUntil = Date.now() + 10 * 60 * 1000;
+    }
     console.warn("[TTS] OpenAI synthesis failed, signaling client fallback:", err?.message || err);
-    return res.status(503).json({ error: "Server TTS temporarily unavailable", fallback: true });
+    return res.status(503).json({ error: "Server TTS temporarily unavailable", code: "TTS_UNAVAILABLE", fallback: true });
   }
 });
 

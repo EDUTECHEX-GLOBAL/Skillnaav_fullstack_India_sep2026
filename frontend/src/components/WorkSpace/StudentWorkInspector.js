@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import axios from "../../api/axiosInstance";
 import ThreeDViewport from "./ThreeDViewport";
+import TaskDocumentsSection, { fetchWorkspaceFileBlob } from "./TaskDocumentsSection";
 import { evaluateFeatureTree, evaluateJscadScript } from "./threeDGeometryEngine";
 import { formatDurationSeconds, getLatestSnapshotNote } from "./activitySync";
 import { getToolMeta } from "./toolCatalog";
@@ -67,7 +68,7 @@ const WhiteboardPreviewCanvas = ({ elements = [] }) => {
         ctx.lineTo(el.x + (el.w || 0), el.y + (el.h || 0));
         ctx.stroke();
       } else if (el.type === "text" && el.text) {
-        ctx.font = "600 15px Inter, sans-serif";
+        ctx.font = "600 15px Poppins, sans-serif";
         ctx.fillText(el.text, el.x, el.y);
       }
     }
@@ -91,12 +92,14 @@ const StudentWorkInspector = ({
   inspectName,
   inspectCode,
   inspectOutput,
+  role = "partner",
   rubricHeaderCell,
   isRubricOpen = false,
   rubricPanel,
 }) => {
   const [viewMode, setViewMode] = useState("stacked"); // "stacked" (default - full width) or "split" (side-by-side)
   const [copied, setCopied] = useState(false);
+  const [resolvedCadBlobUrl, setResolvedCadBlobUrl] = useState("");
 
   const handleCopyCode = () => {
     if (!inspectCode) return;
@@ -171,6 +174,39 @@ const StudentWorkInspector = ({
     };
   }, [isIframeExternalTool, externalToolUrl]);
 
+  // Resolve private S3 / backend CAD file via authenticated blob fetch so ThreeDViewport never hits 403
+  useEffect(() => {
+    if (!inspectUrl || !assignment?._id) {
+      setResolvedCadBlobUrl("");
+      return undefined;
+    }
+    let cancelled = false;
+    let createdUrl = "";
+    fetchWorkspaceFileBlob({
+      assignmentId: assignment._id,
+      file: { fileUrl: inspectUrl, fileName: inspectName || "model.stl" },
+      isStarter: false,
+      submissionId: submission?._id || "",
+      role,
+      download: false,
+    })
+      .then((res) => {
+        if (cancelled) {
+          URL.revokeObjectURL(res.blobUrl);
+          return;
+        }
+        createdUrl = res.blobUrl;
+        setResolvedCadBlobUrl(res.blobUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedCadBlobUrl("");
+      });
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [inspectUrl, inspectName, assignment?._id, submission?._id, role]);
+
   // Live 3D reconstruction ONLY for CAD tool types (never show default 3D CAD mesh for custom external tools)
   const liveGeometryObj = useMemo(() => {
     if (inspectUrl || !isCadTool) return null;
@@ -212,9 +248,9 @@ const StudentWorkInspector = ({
 
   const renderUnifiedTopBar = () => (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs min-h-[72px]">
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:flex xl:flex-row items-stretch gap-px bg-slate-100 h-full w-full">
+      <div className="grid grid-cols-2 sm:grid-cols-3 2xl:flex 2xl:flex-row items-stretch gap-px bg-slate-100 h-full w-full">
         {/* Cell 1: Live Status */}
-        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[125px]">
+        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 2xl:min-w-[125px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">
             Live Status
           </span>
@@ -243,7 +279,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 2: Active Lab Time */}
-        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[125px]">
+        <div className="bg-white p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 2xl:min-w-[125px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Clock className="h-3 w-3 text-slate-400" />
             Active Lab Time
@@ -254,7 +290,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 3: Runs & Saves */}
-        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 xl:min-w-[130px]">
+        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 min-w-0 shrink-0 2xl:min-w-[130px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Play className="h-3 w-3 text-slate-400" />
             Runs &amp; Saves
@@ -268,7 +304,7 @@ const StudentWorkInspector = ({
         </div>
 
         {/* Cell 4: Current Action */}
-        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 flex-1 min-w-0 xl:min-w-[145px]">
+        <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 flex-1 min-w-0 2xl:min-w-[145px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
             <Activity className="h-3 w-3 text-slate-400" />
             Current Action
@@ -287,9 +323,9 @@ const StudentWorkInspector = ({
           </div>
         </div>
 
-        {/* Cell 5: Rubric Evaluation (In the exact SAME straight row on xl+, full-width bar on tablet/mobile) */}
+        {/* Cell 5: Rubric Evaluation (In the exact SAME straight row on 2xl+, full-width bar on tablet/mobile) */}
         {rubricHeaderCell && (
-          <div className="col-span-2 sm:col-span-2 xl:col-span-1 p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-0 xl:min-w-[250px] bg-slate-50/90 hover:bg-slate-100/70 transition">
+          <div className="col-span-2 sm:col-span-2 2xl:col-span-1 p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-0 2xl:min-w-[260px] bg-slate-50/90 hover:bg-slate-100/70 transition">
             {rubricHeaderCell}
           </div>
         )}
@@ -300,14 +336,24 @@ const StudentWorkInspector = ({
   const renderWorkspaceBody = () => {
     if (!submission || submission.isNotStarted) {
       return (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-xs">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400 mb-3">
-            <Clock className="h-6 w-6" />
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-xs">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400 mb-3">
+              <Clock className="h-6 w-6" />
+            </div>
+            <h4 className="text-sm font-bold text-slate-800">Student Has Not Started Yet</h4>
+            <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+              Live code, terminal runs, 3D geometry, uploaded documents, and activity logs appear here automatically as soon as the student opens their workspace or uploads a file.
+            </p>
           </div>
-          <h4 className="text-sm font-bold text-slate-800">Student Has Not Started Yet</h4>
-          <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-            Live code, terminal runs, 3D geometry, queries, and activity logs appear here automatically as soon as the student opens their workspace.
-          </p>
+          {assignment?.starterFiles?.length > 0 && (
+            <TaskDocumentsSection
+              assignment={assignment}
+              submission={null}
+              activeVersion={null}
+              role={role}
+            />
+          )}
         </div>
       );
     }
@@ -756,15 +802,23 @@ const StudentWorkInspector = ({
         </div>
       )}
 
-      {isCadTool && (inspectUrl || liveGeometryObj?.geometry) && (
+      {isCadTool && (resolvedCadBlobUrl || liveGeometryObj?.geometry) && (
         <ThreeDViewport
-          fileUrl={inspectUrl || undefined}
+          fileUrl={resolvedCadBlobUrl || undefined}
           fileName={inspectName}
-          geometry={!inspectUrl ? liveGeometryObj?.geometry : undefined}
-          metrics={!inspectUrl ? liveGeometryObj?.metrics : submission.geometryMetrics}
+          geometry={!resolvedCadBlobUrl ? liveGeometryObj?.geometry : undefined}
+          metrics={!resolvedCadBlobUrl ? liveGeometryObj?.metrics : submission.geometryMetrics}
           className="h-[340px]"
         />
       )}
+
+      {/* Uploaded Student Documents & Task Reference Files (Always visible to Partner/Instructor) */}
+      <TaskDocumentsSection
+        assignment={assignment}
+        submission={submission}
+        activeVersion={activeVersion}
+        role={role}
+      />
 
       {!isIframeExternalTool && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
@@ -830,10 +884,10 @@ const StudentWorkInspector = ({
       {/* Row 2: Code Editor (Full width when closed or on <=1279px tablet, side-by-side on xl+) */}
       {isRubricOpen ? (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
-          <div className="xl:col-span-8 2xl:col-span-8 space-y-4 min-w-0">
+          <div className="xl:col-span-7 2xl:col-span-8 space-y-4 min-w-0">
             {renderWorkspaceBody()}
           </div>
-          <div className="xl:col-span-4 2xl:col-span-4 space-y-4 min-w-0">
+          <div className="xl:col-span-5 2xl:col-span-4 space-y-4 min-w-0">
             {rubricPanel}
           </div>
         </div>

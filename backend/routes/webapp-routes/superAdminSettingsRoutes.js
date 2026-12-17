@@ -2,9 +2,9 @@ const express = require("express");
 const router = express.Router();
 const SuperAdminSettings = require("../../models/webapp-models/SuperAdminSettingsModel");
 const User = require("../../models/webapp-models/userModel");
-const { authenticate, authorizeAdmin } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
 
-router.use(authenticate, authorizeAdmin);
+router.use(authenticate, authorizeAdmin, authorizeAdminRoles("Super Admin"));
 
 const FEATURE_KEYS = ["studentReg", "partnerReg", "schoolReg", "aiShortlisting", "mockInterviews", "maintenanceMode", "requireAdminApproval"];
 const DATA_SETTING_KEYS = ["automatedBackups", "strictDeviceLimits"];

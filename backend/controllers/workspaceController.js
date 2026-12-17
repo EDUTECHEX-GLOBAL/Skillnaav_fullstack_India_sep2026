@@ -4,6 +4,7 @@ const axiosRaw = require("axios");
 const axios = axiosRaw.default || axiosRaw;
 const mongoose = require("mongoose");
 const asyncHandler = require("express-async-handler");
+const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
 const WorkspaceAssignment = require("../models/webapp-models/WorkspaceAssignmentModel");
 const WorkspaceSubmission = require("../models/webapp-models/WorkspaceSubmissionModel");
 const WorkspaceCustomTool = require("../models/webapp-models/WorkspaceCustomToolModel");
@@ -17,6 +18,256 @@ const {
 } = require("../utils/cadGeometryAnalyzer");
 
 const LOCAL_CAD_UPLOAD_DIR = path.join(__dirname, "..", "uploads", "cad");
+const MAX_TASK_DOC_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB per document
+const ALLOWED_TASK_DOC_EXTENSIONS = new Set([
+  "pdf",
+  "doc",
+  "docx",
+  "txt",
+  "md",
+  "csv",
+  "xlsx",
+  "xls",
+  "ppt",
+  "pptx",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "json",
+  "ipynb",
+  "py",
+  "zip",
+  "stl",
+  "step",
+  "stp",
+  "iges",
+  "igs",
+  "fcstd",
+  "scad",
+]);
+
+const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
+  "exe",
+  "bat",
+  "cmd",
+  "com",
+  "msi",
+  "vbs",
+  "ps1",
+  "scr",
+  "pif",
+  "sh",
+  "html",
+  "htm",
+  "svg",
+]);
+
+const MIME_BY_EXT = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  txt: "text/plain; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  json: "application/json; charset=utf-8",
+  ipynb: "application/json; charset=utf-8",
+  py: "text/plain; charset=utf-8",
+  zip: "application/zip",
+  stl: "model/stl",
+  step: "application/step",
+  stp: "application/step",
+  iges: "model/iges",
+  igs: "model/iges",
+  fcstd: "application/octet-stream",
+  scad: "text/plain; charset=utf-8",
+};
+
+const SAFE_INLINE_EXTENSIONS = new Set([
+  "pdf",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "txt",
+  "md",
+  "csv",
+  "json",
+  "ipynb",
+  "py",
+  "scad",
+  "stl",
+  "step",
+  "stp",
+  "iges",
+  "igs",
+]);
+
+let _workspaceS3Client = null;
+function getWorkspaceS3Client() {
+  if (!_workspaceS3Client && hasS3Credentials()) {
+    _workspaceS3Client = new S3Client({
+      region: process.env.AWS_REGION || "us-west-1",
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+      },
+    });
+  }
+  return _workspaceS3Client;
+}
+
+function getDefaultWorkspaceBucket() {
+  return (
+    process.env.AWS_S3_BUCKET ||
+    process.env.AWS_RESUME_BUCKET ||
+    process.env.AWS_IMAGE_BUCKET ||
+    "skillnaavres"
+  );
+}
+
+function getExtFromFileName(name = "") {
+  return path.extname(String(name || "").split("?")[0]).toLowerCase().replace(/^\./, "");
+}
+
+function validateTaskDocumentFile(file, maxSize = MAX_TASK_DOC_SIZE_BYTES) {
+  if (!file || !file.buffer || file.buffer.length === 0) {
+    return { valid: false, message: "Uploaded file is empty." };
+  }
+  const ext = getExtFromFileName(file.originalname);
+  if (!ext || BLOCKED_EXECUTABLE_EXTENSIONS.has(ext) || !ALLOWED_TASK_DOC_EXTENSIONS.has(ext)) {
+    return {
+      valid: false,
+      message: `Unsupported file type ".${ext || "unknown"}". Allowed: PDF, Word, Excel, PowerPoint, CSV, TXT, Markdown, Images, JSON/IPYNB, ZIP, and CAD files.`,
+    };
+  }
+  if (file.size > maxSize) {
+    return {
+      valid: false,
+      message: `File "${file.originalname}" exceeds the ${Math.round(maxSize / (1024 * 1024))} MB limit.`,
+    };
+  }
+  return { valid: true, ext };
+}
+
+function inferMimeType(fileName, providedMime = "") {
+  const ext = getExtFromFileName(fileName);
+  if (MIME_BY_EXT[ext]) return MIME_BY_EXT[ext];
+  if (providedMime && providedMime !== "application/octet-stream") return providedMime;
+  return "application/octet-stream";
+}
+
+function normalizeUrlForCompare(rawUrl = "") {
+  const str = String(rawUrl || "").trim();
+  if (!str) return "";
+  try {
+    if (str.startsWith("http://") || str.startsWith("https://")) {
+      const u = new URL(str);
+      return `${u.origin}${u.pathname}`;
+    }
+  } catch {}
+  return str.split("?")[0];
+}
+
+function parseStorageLocation(fileUrl = "", storageKey = "") {
+  const raw = String(fileUrl || "").trim();
+  if (raw.startsWith("/uploads/cad/") || raw.includes("/uploads/cad/")) {
+    const idx = raw.indexOf("/uploads/cad/");
+    const rel = decodeURIComponent(raw.slice(idx + "/uploads/cad/".length).split("?")[0]);
+    const resolvedBase = path.resolve(LOCAL_CAD_UPLOAD_DIR);
+    const resolvedPath = path.resolve(resolvedBase, rel);
+    if (resolvedPath.startsWith(resolvedBase + path.sep)) {
+      return { type: "local", fullPath: resolvedPath, key: rel };
+    }
+    return null;
+  }
+
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    try {
+      const parsed = new URL(raw);
+      const host = parsed.hostname.toLowerCase();
+      const cleanPath = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+      // Virtual-hosted S3: <bucket>.s3.<region>.amazonaws.com/<key> or <bucket>.s3.amazonaws.com/<key>
+      const vhostMatch = host.match(/^([^.]+)\.s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i);
+      if (vhostMatch && cleanPath) {
+        return { type: "s3", bucket: vhostMatch[1], key: cleanPath };
+      }
+      // Path-style S3: s3.<region>.amazonaws.com/<bucket>/<key>
+      const pathMatch = host.match(/^s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/i);
+      if (pathMatch && cleanPath.includes("/")) {
+        const slashIdx = cleanPath.indexOf("/");
+        return {
+          type: "s3",
+          bucket: cleanPath.slice(0, slashIdx),
+          key: cleanPath.slice(slashIdx + 1),
+        };
+      }
+    } catch {}
+  }
+
+  if (storageKey) {
+    return {
+      type: hasS3Credentials() ? "s3" : "local",
+      bucket: getDefaultWorkspaceBucket(),
+      key: String(storageKey).replace(/^\/+/, ""),
+    };
+  }
+  return null;
+}
+
+function collectSubmissionDocuments(sub = {}) {
+  const seen = new Set();
+  const list = [];
+  const pushItem = (entry) => {
+    if (!entry || !entry.fileUrl) return;
+    const norm = normalizeUrlForCompare(entry.fileUrl);
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    list.push({
+      _id: entry._id || undefined,
+      fileName: entry.fileName || decodeURIComponent(String(entry.fileUrl).split("?")[0].split("/").pop() || "document"),
+      fileUrl: entry.fileUrl,
+      fileFormat: entry.fileFormat || getExtFromFileName(entry.fileName || entry.fileUrl),
+      mimeType: entry.mimeType || inferMimeType(entry.fileName || entry.fileUrl),
+      storageKey: entry.storageKey || "",
+      fileSize: Number(entry.fileSize) || 0,
+      sha256: entry.sha256 || "",
+      uploadedAt: entry.uploadedAt || sub.updatedAt || sub.submittedAt || sub.createdAt || null,
+    });
+  };
+
+  (Array.isArray(sub.documents) ? sub.documents : []).forEach(pushItem);
+  (Array.isArray(sub.currentFiles) ? sub.currentFiles : []).forEach(pushItem);
+  if (sub.nativeUrl) pushItem({ fileName: sub.nativeUrl.split("/").pop(), fileUrl: sub.nativeUrl });
+  if (sub.stlUrl) pushItem({ fileName: sub.stlUrl.split("/").pop(), fileUrl: sub.stlUrl });
+  if (sub.stepUrl) pushItem({ fileName: sub.stepUrl.split("/").pop(), fileUrl: sub.stepUrl });
+
+  return list;
+}
+
+function mergeDocLists(existing = [], additions = []) {
+  const map = new Map();
+  for (const item of existing || []) {
+    if (!item?.fileUrl) continue;
+    map.set(normalizeUrlForCompare(item.fileUrl), item);
+  }
+  for (const item of additions || []) {
+    if (!item?.fileUrl) continue;
+    map.set(normalizeUrlForCompare(item.fileUrl), item);
+  }
+  return Array.from(map.values());
+}
 
 function ensureLocalDir(dirPath) {
   if (!fs.existsSync(dirPath)) {
@@ -370,11 +621,16 @@ const listAssignments = asyncHandler(async (req, res) => {
     assignmentId: { $in: assignments.map((a) => a._id) },
   })
     .select(
-      "assignmentId status activeStatus lastActiveAt timeSpentSeconds runCount lastAction submittedAt grade autoCheckResults versions geometryMetrics"
+      "assignmentId status activeStatus lastActiveAt timeSpentSeconds runCount lastAction submittedAt grade autoCheckResults versions geometryMetrics documents currentFiles stlUrl stepUrl nativeUrl studentNotes"
     )
     .lean();
 
-  const subMap = new Map(submissions.map((s) => [String(s.assignmentId), s]));
+  const subMap = new Map(
+    submissions.map((s) => [
+      String(s.assignmentId),
+      { ...s, documents: collectSubmissionDocuments(s) },
+    ])
+  );
   const enriched = assignments.map((a) => ({
     ...a,
     mySubmission: subMap.get(String(a._id)) || null,
@@ -396,12 +652,18 @@ const getAssignmentById = asyncHandler(async (req, res) => {
 
   let mySubmission = null;
   if (req.user.role === "user") {
-    mySubmission = await WorkspaceSubmission.findOne({
+    const rawSub = await WorkspaceSubmission.findOne({
       $or: [
         { assignmentId: assignment._id, studentId: req.user._id },
         ...(req.user.email ? [{ assignmentId: assignment._id, studentEmail: req.user.email }] : []),
       ],
     }).lean();
+    if (rawSub) {
+      mySubmission = {
+        ...rawSub,
+        documents: collectSubmissionDocuments(rawSub),
+      };
+    }
   }
 
   res.json({ success: true, assignment, mySubmission });
@@ -648,8 +910,13 @@ const uploadStarterFile = asyncHandler(async (req, res) => {
   }
 
   const ext = path.extname(req.file.originalname).toLowerCase().replace(".", "");
+  const validation = validateTaskDocumentFile(req.file, 50 * 1024 * 1024);
+  if (!validation.valid) {
+    return res.status(400).json({ success: false, message: validation.message });
+  }
   const key = `starters/${assignment._id}/${Date.now()}-${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const fileUrl = await persistCadBuffer(req.file.buffer, key, req.file.mimetype);
+  const mimeType = inferMimeType(req.file.originalname, req.file.mimetype);
+  const fileUrl = await persistCadBuffer(req.file.buffer, key, mimeType);
 
   assignment.starterFiles.push({
     fileName: req.file.originalname,
@@ -681,6 +948,10 @@ async function processStudentSubmissionPayload(req, assignment) {
   const stlFile = files.stlFile?.[0] || null;
   const stepFile = files.stepFile?.[0] || null;
   const nativeFile = files.nativeFile?.[0] || null;
+  const docFiles = [
+    ...(Array.isArray(files.documents) ? files.documents : []),
+    ...(Array.isArray(files.documentFile) ? files.documentFile : []),
+  ];
 
   let sceneJson = null;
   if (req.body.sceneJson) {
@@ -708,6 +979,7 @@ async function processStudentSubmissionPayload(req, assignment) {
   const basePrefix = `submissions/${assignment._id}/${req.user._id}/${stamp}`;
 
   const currentFiles = [];
+  const uploadedDocuments = [];
   let stlUrl = "";
   let stepUrl = "";
   let nativeUrl = "";
@@ -718,52 +990,93 @@ async function processStudentSubmissionPayload(req, assignment) {
     const analyzed = analyzeStlBuffer(stlFile.buffer, featureCount);
     sha256 = analyzed.sha256;
     geometryMetrics = analyzed.metrics;
-    stlUrl = await persistCadBuffer(
-      stlFile.buffer,
-      `${basePrefix}-${stlFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
-      "model/stl"
-    );
-    currentFiles.push({
+    const stlKey = `${basePrefix}-${stlFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    stlUrl = await persistCadBuffer(stlFile.buffer, stlKey, "model/stl");
+    const stlEntry = {
       fileName: stlFile.originalname,
       fileUrl: stlUrl,
       fileFormat: "stl",
+      mimeType: "model/stl",
+      storageKey: stlKey,
       fileSize: stlFile.size,
       sha256,
-    });
+      uploadedAt: new Date(),
+    };
+    currentFiles.push(stlEntry);
+    uploadedDocuments.push(stlEntry);
   }
 
   if (stepFile) {
     const stepHash = computeSha256(stepFile.buffer);
     if (!sha256) sha256 = stepHash;
-    stepUrl = await persistCadBuffer(
-      stepFile.buffer,
-      `${basePrefix}-${stepFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
-      "application/step"
-    );
-    currentFiles.push({
+    const stepKey = `${basePrefix}-${stepFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    stepUrl = await persistCadBuffer(stepFile.buffer, stepKey, "application/step");
+    const stepEntry = {
       fileName: stepFile.originalname,
       fileUrl: stepUrl,
       fileFormat: path.extname(stepFile.originalname).toLowerCase().replace(".", "") || "step",
+      mimeType: "application/step",
+      storageKey: stepKey,
       fileSize: stepFile.size,
       sha256: stepHash,
-    });
+      uploadedAt: new Date(),
+    };
+    currentFiles.push(stepEntry);
+    uploadedDocuments.push(stepEntry);
   }
 
   if (nativeFile) {
+    const check = validateTaskDocumentFile(nativeFile, 50 * 1024 * 1024);
+    if (!check.valid) {
+      const err = new Error(check.message);
+      err.statusCode = 400;
+      throw err;
+    }
     const nativeHash = computeSha256(nativeFile.buffer);
     if (!sha256) sha256 = nativeHash;
-    nativeUrl = await persistCadBuffer(
-      nativeFile.buffer,
-      `${basePrefix}-${nativeFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
-      nativeFile.mimetype || "application/octet-stream"
-    );
-    currentFiles.push({
+    const nativeKey = `${basePrefix}-${nativeFile.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    const nativeMime = inferMimeType(nativeFile.originalname, nativeFile.mimetype);
+    nativeUrl = await persistCadBuffer(nativeFile.buffer, nativeKey, nativeMime);
+    const nativeEntry = {
       fileName: nativeFile.originalname,
       fileUrl: nativeUrl,
-      fileFormat: path.extname(nativeFile.originalname).toLowerCase().replace(".", "") || "cad",
+      fileFormat: check.ext || "cad",
+      mimeType: nativeMime,
+      storageKey: nativeKey,
       fileSize: nativeFile.size,
       sha256: nativeHash,
-    });
+      uploadedAt: new Date(),
+    };
+    currentFiles.push(nativeEntry);
+    uploadedDocuments.push(nativeEntry);
+  }
+
+  for (let i = 0; i < docFiles.length; i++) {
+    const df = docFiles[i];
+    const check = validateTaskDocumentFile(df, MAX_TASK_DOC_SIZE_BYTES);
+    if (!check.valid) {
+      const err = new Error(check.message);
+      err.statusCode = 400;
+      throw err;
+    }
+    const docHash = computeSha256(df.buffer);
+    if (!sha256) sha256 = docHash;
+    const safeName = df.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const docKey = `${basePrefix}-doc${i}-${safeName}`;
+    const docMime = inferMimeType(df.originalname, df.mimetype);
+    const docUrl = await persistCadBuffer(df.buffer, docKey, docMime);
+    const docEntry = {
+      fileName: df.originalname,
+      fileUrl: docUrl,
+      fileFormat: check.ext,
+      mimeType: docMime,
+      storageKey: docKey,
+      fileSize: df.size,
+      sha256: docHash,
+      uploadedAt: new Date(),
+    };
+    currentFiles.push(docEntry);
+    uploadedDocuments.push(docEntry);
   }
 
   if (!geometryMetrics && clientMetrics) {
@@ -794,6 +1107,7 @@ async function processStudentSubmissionPayload(req, assignment) {
   return {
     sceneJson,
     currentFiles,
+    uploadedDocuments,
     stlUrl,
     stepUrl,
     nativeUrl,
@@ -937,7 +1251,12 @@ const saveProgress = asyncHandler(async (req, res) => {
     });
   }
 
-  if (parsed.currentFiles.length > 0) submission.currentFiles = parsed.currentFiles;
+  if (parsed.currentFiles.length > 0) {
+    submission.currentFiles = mergeDocLists(submission.currentFiles, parsed.currentFiles);
+  }
+  if (parsed.uploadedDocuments.length > 0) {
+    submission.documents = mergeDocLists(submission.documents, parsed.uploadedDocuments);
+  }
   if (parsed.stlUrl) submission.stlUrl = parsed.stlUrl;
   if (parsed.stepUrl) submission.stepUrl = parsed.stepUrl;
   if (parsed.nativeUrl) submission.nativeUrl = parsed.nativeUrl;
@@ -967,6 +1286,7 @@ const saveProgress = asyncHandler(async (req, res) => {
     stlUrl: parsed.stlUrl || submission.stlUrl,
     stepUrl: parsed.stepUrl || submission.stepUrl,
     nativeUrl: parsed.nativeUrl || submission.nativeUrl,
+    documents: submission.documents || [],
     sceneJson: parsed.sceneJson || submission.sceneJson,
     submittedCode: submission.submittedCode,
     codeLanguage: submission.codeLanguage,
@@ -1027,7 +1347,12 @@ const submitAssignment = asyncHandler(async (req, res) => {
     });
   }
 
-  if (parsed.currentFiles.length > 0) submission.currentFiles = parsed.currentFiles;
+  if (parsed.currentFiles.length > 0) {
+    submission.currentFiles = mergeDocLists(submission.currentFiles, parsed.currentFiles);
+  }
+  if (parsed.uploadedDocuments.length > 0) {
+    submission.documents = mergeDocLists(submission.documents, parsed.uploadedDocuments);
+  }
   if (parsed.stlUrl) submission.stlUrl = parsed.stlUrl;
   if (parsed.stepUrl) submission.stepUrl = parsed.stepUrl;
   if (parsed.nativeUrl) submission.nativeUrl = parsed.nativeUrl;
@@ -1051,12 +1376,14 @@ const submitAssignment = asyncHandler(async (req, res) => {
     !submission.stlUrl &&
     !submission.stepUrl &&
     !submission.nativeUrl &&
+    !(submission.documents && submission.documents.length > 0) &&
+    !(submission.currentFiles && submission.currentFiles.length > 0) &&
     !submission.sceneJson &&
     !submission.submittedCode &&
     !submission.liveData &&
     !submission.studentNotes
   ) {
-    return res.status(400).json({ success: false, message: "Please complete your CAD model, code, diagram, or work output before submitting" });
+    return res.status(400).json({ success: false, message: "Please upload a document or complete your work before submitting" });
   }
 
   submission.autoCheckResults = buildAutoChecks(assignment, submission);
@@ -1097,6 +1424,7 @@ const submitAssignment = asyncHandler(async (req, res) => {
     stlUrl: submission.stlUrl,
     stepUrl: submission.stepUrl,
     nativeUrl: submission.nativeUrl,
+    documents: submission.documents || [],
     sceneJson: submission.sceneJson,
     submittedCode: submission.submittedCode,
     codeLanguage: submission.codeLanguage,
@@ -1138,6 +1466,7 @@ const listSubmissionsForAssignment = asyncHandler(async (req, res) => {
   const nowMs = Date.now();
   const submissions = rawSubs.map((s) => ({
     ...s,
+    documents: collectSubmissionDocuments(s),
     isOnlineNow: Boolean(s.lastActiveAt && nowMs - new Date(s.lastActiveAt).getTime() < 75000),
     isNotStarted: false,
   }));
@@ -1180,6 +1509,7 @@ const listSubmissionsForAssignment = asyncHandler(async (req, res) => {
         editCount: 0,
         lastAction: "Has not opened tool yet",
         activityLog: [],
+        documents: [],
         versions: [],
       });
     }
@@ -1980,6 +2310,310 @@ const checkEmbeddability = asyncHandler(async (req, res) => {
   }
 });
 
+// @desc    Upload one or more task documents directly on a student's submission
+// @route   POST /api/daily-work/submissions/:assignmentId/documents
+const uploadSubmissionDocuments = asyncHandler(async (req, res) => {
+  const assignment = await WorkspaceAssignment.findById(req.params.assignmentId);
+  if (!assignment) {
+    return res.status(404).json({ success: false, message: "Task assignment not found" });
+  }
+  if (!(await canAccessAssignmentAsync(req, assignment))) {
+    return res.status(403).json({ success: false, message: "Not authorized for this task" });
+  }
+
+  const now = new Date();
+  const isLate = Boolean(assignment.dueDate && now > new Date(assignment.dueDate));
+  if (isLate && !assignment.allowLateSubmission) {
+    return res.status(400).json({
+      success: false,
+      message: "Submission deadline has passed. Documents cannot be uploaded after the due date.",
+    });
+  }
+
+  const rawFiles = Array.isArray(req.files)
+    ? req.files
+    : req.file
+      ? [req.file]
+      : [];
+  if (rawFiles.length === 0) {
+    return res.status(400).json({ success: false, message: "Please select at least one document to upload." });
+  }
+
+  for (const f of rawFiles) {
+    const check = validateTaskDocumentFile(f, MAX_TASK_DOC_SIZE_BYTES);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: check.message });
+    }
+  }
+
+  let submission = await WorkspaceSubmission.findOne({
+    assignmentId: assignment._id,
+    studentId: req.user._id,
+  });
+
+  if (!submission) {
+    submission = new WorkspaceSubmission({
+      assignmentId: assignment._id,
+      studentId: req.user._id,
+      studentName: req.user.name || "Student",
+      studentEmail: req.user.email || "",
+      schoolName: req.user.schoolName || null,
+      status: "in-progress",
+      activeStatus: "working",
+      grade: { maxScore: assignment.maxScore || 100 },
+    });
+  }
+
+  const stamp = Date.now();
+  const basePrefix = `submissions/${assignment._id}/${req.user._id}/${stamp}`;
+  const uploadedDocuments = [];
+
+  for (let i = 0; i < rawFiles.length; i++) {
+    const file = rawFiles[i];
+    const ext = getExtFromFileName(file.originalname);
+    const mimeType = inferMimeType(file.originalname, file.mimetype);
+    const sha256 = computeSha256(file.buffer);
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const key = `${basePrefix}-doc${i}-${safeName}`;
+    const fileUrl = await persistCadBuffer(file.buffer, key, mimeType);
+    uploadedDocuments.push({
+      fileName: file.originalname,
+      fileUrl,
+      fileFormat: ext,
+      mimeType,
+      storageKey: key,
+      fileSize: file.size,
+      sha256,
+      uploadedAt: new Date(),
+    });
+  }
+
+  submission.documents = mergeDocLists(submission.documents, uploadedDocuments);
+  submission.currentFiles = mergeDocLists(submission.currentFiles, uploadedDocuments);
+  if (!submission.nativeUrl && uploadedDocuments[0]?.fileUrl) {
+    submission.nativeUrl = uploadedDocuments[0].fileUrl;
+  }
+  submission.lastActiveAt = new Date();
+  submission.activeStatus = submission.status === "submitted" ? "submitted" : "working";
+  submission.lastAction = `Uploaded ${uploadedDocuments.length} document${uploadedDocuments.length > 1 ? "s" : ""}`;
+  appendActivityEntry(
+    submission,
+    "Uploaded Document",
+    uploadedDocuments.map((d) => d.fileName).join(", ")
+  );
+
+  await submission.save();
+  const out = submission.toObject();
+  out.documents = collectSubmissionDocuments(out);
+  res.status(201).json({ success: true, submission: out, uploadedDocuments });
+});
+
+// @desc    Delete an uploaded document from a student's submission before grading
+// @route   DELETE /api/daily-work/submissions/:assignmentId/documents/:docId
+const deleteSubmissionDocument = asyncHandler(async (req, res) => {
+  const { assignmentId, docId } = req.params;
+  const assignment = await WorkspaceAssignment.findById(assignmentId).lean();
+  if (!assignment) {
+    return res.status(404).json({ success: false, message: "Task assignment not found" });
+  }
+  if (!(await canAccessAssignmentAsync(req, assignment))) {
+    return res.status(403).json({ success: false, message: "Not authorized for this task" });
+  }
+
+  const submission = await WorkspaceSubmission.findOne({
+    assignmentId: assignment._id,
+    studentId: req.user._id,
+  });
+  if (!submission) {
+    return res.status(404).json({ success: false, message: "Submission not found" });
+  }
+  if (submission.status === "graded") {
+    return res.status(400).json({ success: false, message: "Graded submissions cannot be modified." });
+  }
+
+  const matchesDoc = (item) =>
+    String(item?._id || "") === String(docId) ||
+    normalizeUrlForCompare(item?.fileUrl) === normalizeUrlForCompare(docId);
+
+  const target =
+    (submission.documents || []).find(matchesDoc) ||
+    (submission.currentFiles || []).find(matchesDoc);
+
+  if (!target) {
+    return res.status(404).json({ success: false, message: "Document not found" });
+  }
+
+  const targetNorm = normalizeUrlForCompare(target.fileUrl);
+  submission.documents = (submission.documents || []).filter(
+    (d) => String(d?._id || "") !== String(docId) && normalizeUrlForCompare(d?.fileUrl) !== targetNorm
+  );
+  submission.currentFiles = (submission.currentFiles || []).filter(
+    (d) => String(d?._id || "") !== String(docId) && normalizeUrlForCompare(d?.fileUrl) !== targetNorm
+  );
+  if (normalizeUrlForCompare(submission.nativeUrl) === targetNorm) submission.nativeUrl = "";
+  if (normalizeUrlForCompare(submission.stlUrl) === targetNorm) submission.stlUrl = "";
+  if (normalizeUrlForCompare(submission.stepUrl) === targetNorm) submission.stepUrl = "";
+
+  submission.lastAction = `Removed document ${target.fileName}`;
+  appendActivityEntry(submission, "Removed Document", target.fileName);
+  await submission.save();
+
+  const out = submission.toObject();
+  out.documents = collectSubmissionDocuments(out);
+  res.json({ success: true, submission: out });
+});
+
+// @desc    Securely stream or download an assignment starter file or student submission document
+// @route   GET /api/daily-work/assignments/:assignmentId/files/access
+const accessAssignmentFile = asyncHandler(async (req, res) => {
+  const { assignmentId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(assignmentId)) {
+    return res.status(400).json({ success: false, message: "Invalid task ID" });
+  }
+
+  const assignment = await WorkspaceAssignment.findById(assignmentId).lean();
+  if (!assignment) {
+    return res.status(404).json({ success: false, message: "Task assignment not found" });
+  }
+
+  const { url = "", docId = "", starterId = "", submissionId = "", download = "" } = req.query;
+  const requestedUrlNorm = normalizeUrlForCompare(url);
+
+  let matchedEntry = null;
+  let isStarter = false;
+
+  // 1. Check assignment starter/reference files first
+  const starterCandidates = [
+    ...(Array.isArray(assignment.starterFiles) ? assignment.starterFiles : []),
+    ...(assignment.targetSpecs?.referenceFileUrl
+      ? [{ fileName: assignment.targetSpecs.referenceFileUrl.split("/").pop(), fileUrl: assignment.targetSpecs.referenceFileUrl }]
+      : []),
+  ];
+
+  if (starterId) {
+    matchedEntry = starterCandidates.find((s) => String(s?._id || "") === String(starterId));
+    isStarter = Boolean(matchedEntry);
+  } else if (requestedUrlNorm) {
+    matchedEntry = starterCandidates.find((s) => normalizeUrlForCompare(s?.fileUrl) === requestedUrlNorm);
+    isStarter = Boolean(matchedEntry);
+  }
+
+  if (isStarter) {
+    if (!(await canAccessAssignmentAsync(req, assignment))) {
+      return res.status(403).json({ success: false, message: "Not authorized to access this task document" });
+    }
+  } else {
+    // 2. Otherwise check submission documents (requires Partner/Admin owning task OR the owning Student)
+    let submission = null;
+    if (canManageAssignments(req)) {
+      if (!canAccessAssignment(req, assignment)) {
+        return res.status(403).json({ success: false, message: "Not authorized to view documents for this task" });
+      }
+      if (submissionId && mongoose.Types.ObjectId.isValid(submissionId)) {
+        submission = await WorkspaceSubmission.findOne({ _id: submissionId, assignmentId: assignment._id }).lean();
+      } else {
+        const subs = await WorkspaceSubmission.find({ assignmentId: assignment._id }).lean();
+        submission = subs.find((s) => {
+          const docs = collectSubmissionDocuments(s);
+          if (docId && docs.some((d) => String(d?._id || "") === String(docId))) return true;
+          if (requestedUrlNorm && docs.some((d) => normalizeUrlForCompare(d?.fileUrl) === requestedUrlNorm)) return true;
+          return (s.versions || []).some((v) =>
+            [v.stlUrl, v.stepUrl, v.nativeUrl, ...(v.documents || []).map((d) => d.fileUrl)]
+              .filter(Boolean)
+              .some((u) => normalizeUrlForCompare(u) === requestedUrlNorm)
+          );
+        }) || null;
+      }
+    } else if (req.user?.role === "user") {
+      if (!(await canAccessAssignmentAsync(req, assignment))) {
+        return res.status(403).json({ success: false, message: "Not authorized to access this task" });
+      }
+      submission = await WorkspaceSubmission.findOne({
+        assignmentId: assignment._id,
+        $or: [
+          { studentId: req.user._id },
+          ...(req.user.email ? [{ studentEmail: req.user.email }] : []),
+        ],
+      }).lean();
+    } else {
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    }
+
+    if (!submission) {
+      return res.status(404).json({ success: false, message: "Submission document not found" });
+    }
+
+    const subDocs = collectSubmissionDocuments(submission);
+    const versionDocs = (submission.versions || []).flatMap((v) => [
+      ...(Array.isArray(v.documents) ? v.documents : []),
+      ...(v.stlUrl ? [{ fileName: v.stlUrl.split("/").pop(), fileUrl: v.stlUrl }] : []),
+      ...(v.stepUrl ? [{ fileName: v.stepUrl.split("/").pop(), fileUrl: v.stepUrl }] : []),
+      ...(v.nativeUrl ? [{ fileName: v.nativeUrl.split("/").pop(), fileUrl: v.nativeUrl }] : []),
+    ]);
+    const allSubCandidates = mergeDocLists(subDocs, versionDocs);
+
+    if (docId) {
+      matchedEntry = allSubCandidates.find((d) => String(d?._id || "") === String(docId));
+    }
+    if (!matchedEntry && requestedUrlNorm) {
+      matchedEntry = allSubCandidates.find((d) => normalizeUrlForCompare(d?.fileUrl) === requestedUrlNorm);
+    }
+    if (!matchedEntry) {
+      return res.status(404).json({ success: false, message: "Requested document is not linked to this submission" });
+    }
+  }
+
+  const storageLoc = parseStorageLocation(matchedEntry.fileUrl, matchedEntry.storageKey);
+  if (!storageLoc) {
+    return res.status(404).json({ success: false, message: "Document storage reference is invalid or missing" });
+  }
+
+  const fileName = matchedEntry.fileName || path.basename(storageLoc.key || "document");
+  const ext = getExtFromFileName(fileName);
+  const contentType = inferMimeType(fileName, matchedEntry.mimeType);
+  const forceDownload = download === "1" || download === "true" || !SAFE_INLINE_EXTENSIONS.has(ext);
+  const safeDispositionName = encodeURIComponent(fileName).replace(/'/g, "%27");
+  const disposition = forceDownload ? "attachment" : "inline";
+
+  if (storageLoc.type === "local") {
+    if (!storageLoc.fullPath || !fs.existsSync(storageLoc.fullPath)) {
+      return res.status(404).json({ success: false, message: "Document file no longer exists on server storage" });
+    }
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${safeDispositionName}`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    return fs.createReadStream(storageLoc.fullPath).pipe(res);
+  }
+
+  const s3Client = getWorkspaceS3Client();
+  if (!s3Client) {
+    return res.status(503).json({ success: false, message: "Object storage credentials are not configured on server" });
+  }
+
+  try {
+    const s3Res = await s3Client.send(
+      new GetObjectCommand({
+        Bucket: storageLoc.bucket || getDefaultWorkspaceBucket(),
+        Key: storageLoc.key,
+      })
+    );
+    const bytes = Buffer.from(await s3Res.Body.transformToByteArray());
+    res.setHeader("Content-Type", contentType || s3Res.ContentType || "application/octet-stream");
+    res.setHeader("Content-Length", bytes.length);
+    res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${safeDispositionName}`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    return res.send(bytes);
+  } catch (err) {
+    console.error("S3 workspace document read failed:", storageLoc.key, err.message);
+    if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) {
+      return res.status(404).json({ success: false, message: "Uploaded document was not found in storage" });
+    }
+    return res.status(502).json({ success: false, message: "Failed to retrieve document from secure storage" });
+  }
+});
+
 module.exports = {
   getCadConfig,
   getPartnerInternships,
@@ -1993,6 +2627,9 @@ module.exports = {
   recordActivity,
   saveProgress,
   submitAssignment,
+  uploadSubmissionDocuments,
+  deleteSubmissionDocument,
+  accessAssignmentFile,
   listSubmissionsForAssignment,
   gradeSubmission,
   runCode,

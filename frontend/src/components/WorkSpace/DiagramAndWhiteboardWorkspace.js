@@ -98,7 +98,6 @@ const DiagramAndWhiteboardWorkspace = ({
 
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
   const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
-  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
 
@@ -240,7 +239,7 @@ const DiagramAndWhiteboardWorkspace = ({
           ctx.stroke();
         }
       } else if (el.type === "text" && el.text) {
-        ctx.font = "600 15px Inter, sans-serif";
+        ctx.font = "600 15px Poppins, sans-serif";
         ctx.fillText(el.text, el.x, el.y);
       }
     };
@@ -366,32 +365,6 @@ const DiagramAndWhiteboardWorkspace = ({
     fd.append("studentNotes", studentNotes);
     fd.append("versionNote", versionNote || (isFinal ? "Final Diagram Submission" : "Diagram Save"));
     return fd;
-  };
-
-  const handleSave = async () => {
-    if (isSandboxMode) {
-      try {
-        localStorage.setItem(`skillnaav_diagram_saved_${mode}`, JSON.stringify(elements || code || drawioXml));
-        toast.success("Practice snapshot saved locally!");
-      } catch {
-        toast.info("Practice mode: diagram preserved in this session.");
-      }
-      return;
-    }
-    try {
-      setSaving(true);
-      const token = getStudentToken();
-      const res = await axios.post(`/api/daily-work/submissions/${assignment._id}/save`, buildFormData(false), token ? {
-        headers: { Authorization: `Bearer ${token}` },
-      } : {});
-      setSubmissionState(res.data.submission);
-      toast.success("Diagram snapshot saved!");
-      onUpdated && onUpdated(res.data.submission);
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save diagram");
-    } finally {
-      setSaving(false);
-    }
   };
 
   const pastDue = isAssignmentPastDue(assignment);

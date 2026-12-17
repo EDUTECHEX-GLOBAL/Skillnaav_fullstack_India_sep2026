@@ -21,12 +21,23 @@ const getSecuritySettings = async () => {
   return { ...securityDefaults, ...(settings?.securitySettings || {}) };
 };
 
-const createAdminToken = (user, sessionExpiry) =>
-  jwt.sign(
-    { id: user._id, isAdmin: user.isAdmin },
+const resolveAdminRole = (user) =>
+  user?.role || (user?.isAdmin ? "Super Admin" : "Support Admin");
+
+const createAdminToken = (user, sessionExpiry, rememberMe = false) => {
+  const baseMinutes = Number(sessionExpiry) || 60;
+  const ttlMinutes = rememberMe ? Math.max(baseMinutes, 10080) : baseMinutes;
+  return jwt.sign(
+    {
+      id: user._id,
+      isAdmin: user.isAdmin,
+      role: resolveAdminRole(user),
+      rememberMe: Boolean(rememberMe),
+    },
     process.env.JWT_SECRET || "yoursecretkey",
-    { expiresIn: `${sessionExpiry}m` },
+    { expiresIn: `${ttlMinutes}m` },
   );
+};
 
 // Login Controller
 // Login Controller (Step-1: Verify password + send OTP)
@@ -78,8 +89,13 @@ const loginUser = async (req, res) => {
         name: user.name,
         email: user.email,
         isAdmin: user.isAdmin,
+        role: resolveAdminRole(user),
         pic: user.pic,
-        token: createAdminToken(user, securitySettings.sessionExpiry),
+        token: createAdminToken(
+          user,
+          securitySettings.sessionExpiry,
+          Boolean(req.body?.rememberMe),
+        ),
       });
     }
 
@@ -321,7 +337,7 @@ const resendLoginOtp = async (req, res) => {
 
 // ✅ Verify Login OTP (Step-2: Verify OTP + return token)
 const verifyLoginOtp = async (req, res) => {
-  const { email, otp } = req.body;
+  const { email, otp, rememberMe } = req.body;
 
   try {
     const user = await User.findOne({ email });
@@ -369,13 +385,18 @@ const verifyLoginOtp = async (req, res) => {
     // Generate JWT Token
 
     const securitySettings = await getSecuritySettings();
-    const token = createAdminToken(user, securitySettings.sessionExpiry);
+    const token = createAdminToken(
+      user,
+      securitySettings.sessionExpiry,
+      Boolean(rememberMe),
+    );
 
     return res.status(200).json({
       id: user._id,
       name: user.name,
       email: user.email,
       isAdmin: user.isAdmin,
+      role: resolveAdminRole(user),
       pic: user.pic,
       token,
     });
@@ -463,6 +484,8 @@ module.exports = {
   resetPassword,
   requestChangePasswordOtp,
   changePassword,
+  createAdminToken,
+  getSecuritySettings,
 };
 //chnages
 //chnanges

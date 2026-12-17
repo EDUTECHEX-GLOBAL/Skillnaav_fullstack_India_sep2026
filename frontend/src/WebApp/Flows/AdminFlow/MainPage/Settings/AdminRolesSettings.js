@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Search, UserCog, CheckCircle2, AlertTriangle, Calendar, UsersRound, UserPlus, X, Trash2, ChevronDown, Check } from 'lucide-react';
+import { Loader2, Search, UserCog, CheckCircle2, AlertTriangle, Calendar, UsersRound, UserPlus, X, Trash2, ChevronDown, Check, Eye, EyeOff } from 'lucide-react';
 
 import axios from 'axios';
-import { validateEmail } from '../../../../../utils/validators';
+import { validateEmail, validateName } from '../../../../../utils/validators';
 
 const settingsApi = axios.create({ baseURL: process.env.REACT_APP_API_BASE || "" });
 
@@ -29,6 +29,19 @@ export const getErrorMessage = (error, fallback) => {
 };
 
 const ADMIN_ROLE_OPTIONS = ["Operations Admin", "Support Admin", "Finance Admin"];
+const EMPTY_NEW_ADMIN = { name: "", email: "", password: "", role: "Support Admin" };
+const EMPTY_FORM_ERRORS = { name: "", email: "", password: "", role: "", server: "" };
+
+const validateTempPassword = (password) => {
+  if (!password) return "Temporary password is required.";
+  if (/\s/.test(password)) return "Temporary password cannot contain spaces.";
+  if (password.length < 8) return "Temporary password must be at least 8 characters.";
+  if (!/[A-Z]/.test(password)) return "Must include at least one uppercase letter.";
+  if (!/[a-z]/.test(password)) return "Must include at least one lowercase letter.";
+  if (!/[0-9]/.test(password)) return "Must include at least one number.";
+  if (!/[^A-Za-z0-9\s]/.test(password)) return "Must include at least one special character.";
+  return "";
+};
 
 const RoleSelect = ({ value, onChange, options = ADMIN_ROLE_OPTIONS }) => {
   const [open, setOpen] = useState(false);
@@ -107,7 +120,10 @@ export const AdminRolesSettings = () => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [newAdmin, setNewAdmin] = useState({ name: "", email: "", password: "", role: "Support Admin" });
+  const [newAdmin, setNewAdmin] = useState(EMPTY_NEW_ADMIN);
+  const [formErrors, setFormErrors] = useState(EMPTY_FORM_ERRORS);
+  const [touchedFields, setTouchedFields] = useState({});
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [hasSuperAdminFlag] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("adminInfo") || "{}").isAdmin === true;
@@ -185,23 +201,83 @@ export const AdminRolesSettings = () => {
     updateAdminAccess(admin._id, { status: newStatus });
   };
 
+  const validateField = (field, value) => {
+    if (field === "name") return validateName(value);
+    if (field === "email") {
+      const emailErr = validateEmail(value);
+      if (emailErr) return emailErr;
+      const normalized = value.trim().toLowerCase();
+      if (admins.some((a) => (a.email || "").toLowerCase() === normalized)) {
+        return "An administrator already uses this email address.";
+      }
+      return "";
+    }
+    if (field === "password") return validateTempPassword(value);
+    if (field === "role") {
+      return ADMIN_ROLE_OPTIONS.includes(value) ? "" : "Please select a valid administrator role.";
+    }
+    return "";
+  };
+
+  const handleFieldChange = (field, value) => {
+    setNewAdmin((prev) => ({ ...prev, [field]: value }));
+    setFormErrors((prev) => ({
+      ...prev,
+      server: "",
+      [field]: touchedFields[field] || prev[field] ? validateField(field, value) : "",
+    }));
+  };
+
+  const handleFieldBlur = (field) => {
+    setTouchedFields((prev) => ({ ...prev, [field]: true }));
+    setFormErrors((prev) => ({
+      ...prev,
+      [field]: validateField(field, newAdmin[field]),
+    }));
+  };
+
+  const resetAddModal = () => {
+    setNewAdmin(EMPTY_NEW_ADMIN);
+    setFormErrors(EMPTY_FORM_ERRORS);
+    setTouchedFields({});
+    setShowNewPassword(false);
+    setIsAddOpen(false);
+  };
+
   const createAdmin = async (event) => {
     event.preventDefault();
-    const emailErr = validateEmail(newAdmin.email);
-    if (emailErr) {
-      setNotice({ type: "error", text: emailErr });
+    const nextErrors = {
+      name: validateField("name", newAdmin.name),
+      email: validateField("email", newAdmin.email),
+      password: validateField("password", newAdmin.password),
+      role: validateField("role", newAdmin.role),
+      server: "",
+    };
+    setTouchedFields({ name: true, email: true, password: true, role: true });
+    setFormErrors(nextErrors);
+
+    if (nextErrors.name || nextErrors.email || nextErrors.password || nextErrors.role) {
       return;
     }
+
     setCreating(true);
     setNotice(null);
     try {
-      const { data } = await settingsApi.post("/api/admin", newAdmin);
+      const payload = {
+        name: newAdmin.name.trim(),
+        email: newAdmin.email.trim().toLowerCase(),
+        password: newAdmin.password,
+        role: newAdmin.role,
+      };
+      const { data } = await settingsApi.post("/api/admin", payload);
       setAdmins((current) => [...current, data]);
-      setNewAdmin({ name: "", email: "", password: "", role: "Support Admin" });
-      setIsAddOpen(false);
+      resetAddModal();
       setNotice({ type: "success", text: "Administrator account created." });
     } catch (error) {
-      setNotice({ type: "error", text: getErrorMessage(error, "Administrator account could not be created.") });
+      setFormErrors((prev) => ({
+        ...prev,
+        server: getErrorMessage(error, "Administrator account could not be created."),
+      }));
     } finally {
       setCreating(false);
     }
@@ -237,7 +313,13 @@ export const AdminRolesSettings = () => {
           {isSuperAdmin && (
             <button
               type="button"
-              onClick={() => setIsAddOpen(true)}
+              onClick={() => {
+                setNewAdmin(EMPTY_NEW_ADMIN);
+                setFormErrors(EMPTY_FORM_ERRORS);
+                setTouchedFields({});
+                setShowNewPassword(false);
+                setIsAddOpen(true);
+              }}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 flex-1 sm:flex-none"
             >
               <UserPlus size={18} />
@@ -267,27 +349,101 @@ export const AdminRolesSettings = () => {
 
       {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4">
-          <form onSubmit={createAdmin} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <form onSubmit={createAdmin} noValidate className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <h4 className="text-lg font-semibold text-gray-900">Add Administrator</h4>
                 <p className="mt-1 text-sm text-gray-500">Create a staff account and assign its work role.</p>
               </div>
-              <button type="button" onClick={() => setIsAddOpen(false)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
+              <button type="button" onClick={resetAddModal} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Close">
                 <X size={20} />
               </button>
             </div>
-            <div className="space-y-4">
-              <input required value={newAdmin.name} onChange={(e) => setNewAdmin({ ...newAdmin, name: e.target.value })} placeholder="Full name" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-              <input required type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} placeholder="Email address" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-              <input required type="password" minLength="8" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} placeholder="Temporary password (minimum 8 characters)" className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-              <RoleSelect
-                value={newAdmin.role}
-                onChange={(role) => setNewAdmin({ ...newAdmin, role })}
-              />
+            {formErrors.server && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 flex items-center gap-2">
+                <AlertTriangle size={15} className="shrink-0" />
+                <span>{formErrors.server}</span>
+              </div>
+            )}
+            <div className="flex flex-col gap-3.5">
+              <div>
+                <input
+                  value={newAdmin.name}
+                  onChange={(e) => handleFieldChange("name", e.target.value)}
+                  onBlur={() => handleFieldBlur("name")}
+                  placeholder="Full name"
+                  aria-invalid={Boolean(formErrors.name)}
+                  className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:ring-2 ${
+                    formErrors.name
+                      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+                      : "border-gray-200 focus:border-indigo-500 focus:ring-indigo-100"
+                  }`}
+                />
+                {formErrors.name && (
+                  <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>
+                )}
+              </div>
+
+              <div>
+                <input
+                  type="email"
+                  value={newAdmin.email}
+                  onChange={(e) => handleFieldChange("email", e.target.value)}
+                  onBlur={() => handleFieldBlur("email")}
+                  placeholder="Email address"
+                  aria-invalid={Boolean(formErrors.email)}
+                  className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:ring-2 ${
+                    formErrors.email
+                      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+                      : "border-gray-200 focus:border-indigo-500 focus:ring-indigo-100"
+                  }`}
+                />
+                {formErrors.email && (
+                  <p className="mt-1 text-xs text-red-600">{formErrors.email}</p>
+                )}
+              </div>
+
+              <div>
+                <div className="relative flex items-center">
+                  <input
+                    type={showNewPassword ? "text" : "password"}
+                    value={newAdmin.password}
+                    onChange={(e) => handleFieldChange("password", e.target.value)}
+                    onBlur={() => handleFieldBlur("password")}
+                    placeholder="Temporary password (minimum 8 characters)"
+                    aria-invalid={Boolean(formErrors.password)}
+                    className={`w-full rounded-xl border pl-3 pr-10 py-2.5 text-sm outline-none focus:ring-2 ${
+                      formErrors.password
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+                        : "border-gray-200 focus:border-indigo-500 focus:ring-indigo-100"
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    className="absolute right-3 inline-flex items-center justify-center rounded-md p-1 text-gray-400 hover:text-gray-600 focus:outline-none"
+                    aria-label={showNewPassword ? "Hide password" : "Show password"}
+                  >
+                    {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                {formErrors.password && (
+                  <p className="mt-1 text-xs text-red-600">{formErrors.password}</p>
+                )}
+              </div>
+
+              <div>
+                <RoleSelect
+                  value={newAdmin.role}
+                  onChange={(role) => handleFieldChange("role", role)}
+                />
+                {formErrors.role && (
+                  <p className="mt-1 text-xs text-red-600">{formErrors.role}</p>
+                )}
+              </div>
             </div>
             <div className="mt-6 flex justify-end gap-3">
-              <button type="button" onClick={() => setIsAddOpen(false)} className="rounded-xl px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100">Cancel</button>
+              <button type="button" onClick={resetAddModal} className="rounded-xl px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100">Cancel</button>
               <button type="submit" disabled={creating} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
                 {creating && <Loader2 size={16} className="animate-spin" />}
                 Create Admin

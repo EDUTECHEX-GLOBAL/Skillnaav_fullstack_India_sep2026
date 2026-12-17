@@ -55,7 +55,6 @@ const DataAndDocWorkspace = ({
   const [yAxisKey, setYAxisKey] = useState("");
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
   const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
-  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
 
@@ -185,32 +184,6 @@ const DataAndDocWorkspace = ({
     fd.append("studentNotes", studentNotes);
     fd.append("versionNote", versionNote || (isFinal ? "Final Submission" : "Draft Save"));
     return fd;
-  };
-
-  const handleSave = async () => {
-    if (isSandboxMode) {
-      try {
-        localStorage.setItem(`skillnaav_doc_saved_${mode}`, String(content || ""));
-        toast.success("Practice snapshot saved locally!");
-      } catch {
-        toast.info("Practice mode: content preserved in this session.");
-      }
-      return;
-    }
-    try {
-      setSaving(true);
-      const token = getStudentToken();
-      const res = await axios.post(`/api/daily-work/submissions/${assignment._id}/save`, buildFormData(false), token ? {
-        headers: { Authorization: `Bearer ${token}` },
-      } : {});
-      setSubmissionState(res.data.submission);
-      toast.success("Snapshot saved!");
-      onUpdated && onUpdated(res.data.submission);
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save snapshot");
-    } finally {
-      setSaving(false);
-    }
   };
 
   const pastDue = isAssignmentPastDue(assignment);

@@ -5,10 +5,13 @@ const cadFileSchema = new mongoose.Schema(
     fileName: { type: String, required: true, trim: true },
     fileUrl: { type: String, required: true },
     fileFormat: { type: String, trim: true, lowercase: true },
+    mimeType: { type: String, trim: true, default: "" },
+    storageKey: { type: String, trim: true, default: "" },
     fileSize: { type: Number, default: 0 },
     sha256: { type: String, default: "" },
+    uploadedAt: { type: Date, default: Date.now },
   },
-  { _id: false }
+  { _id: true }
 );
 
 const geometryMetricsSchema = new mongoose.Schema(
@@ -52,6 +55,7 @@ const versionSnapshotSchema = new mongoose.Schema(
     stlUrl: { type: String, default: "" },
     stepUrl: { type: String, default: "" },
     nativeUrl: { type: String, default: "" },
+    documents: { type: [cadFileSchema], default: [] },
     sceneJson: { type: mongoose.Schema.Types.Mixed, default: null },
     submittedCode: { type: String, default: "" },
     codeLanguage: { type: String, default: "" },
@@ -111,6 +115,7 @@ const workspaceSubmissionSchema = new mongoose.Schema(
     },
 
     currentFiles: { type: [cadFileSchema], default: [] },
+    documents: { type: [cadFileSchema], default: [] },
     stlUrl: { type: String, default: "" },
     stepUrl: { type: String, default: "" },
     nativeUrl: { type: String, default: "" },

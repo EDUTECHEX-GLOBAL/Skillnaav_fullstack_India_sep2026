@@ -50,7 +50,7 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
   const [isApplied, setIsApplied] = useState(false);
   const [resume, setResume] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [applicationCount, setApplicationCount] = useState(0);
+  const [, setApplicationCount] = useState(0);
   const [showLimitPopup, setShowLimitPopup] = useState(false);
   const [showResumePopup, setShowResumePopup] = useState(false);
   const [showSkillAnalysis, setShowSkillAnalysis] = useState(false);
@@ -58,6 +58,7 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
   const [schoolAdminId, setSchoolAdminId] = useState(null);
   const [loadingAssessment, setLoadingAssessment] = useState(false);
   const [assessment, setAssessment] = useState(null);
+  const [assessmentSubmission, setAssessmentSubmission] = useState(null);
   const [showAssessmentModal, setShowAssessmentModal] = useState(false);
   const [showAssessmentRequiredPopup, setShowAssessmentRequiredPopup] = useState(false);
   const [assessmentPopupConfig, setAssessmentPopupConfig] = useState({
@@ -133,14 +134,35 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
   }, []);
 
   useEffect(() => {
-    const fetchAssessment = async () => {
+    let isCancelled = false;
+
+    const fetchAssessmentAndSubmission = async () => {
+      setAssessment(null);
+      setAssessmentSubmission(null);
+
       const userInfo = parseStoredJson("studentInfo", "userInfo");
       const studentId = userInfo?._id;
-      if (!studentId) return;
+      if (!studentId || !job?._id) return;
 
       try {
         const { data } = await axios.get(`/api/assessments/${studentId}/${job._id}`);
-        if (data?.assessment) setAssessment(data.assessment);
+        if (isCancelled) return;
+
+        if (data?.assessment) {
+          setAssessment(data.assessment);
+          try {
+            const subRes = await axios.get(
+              `/api/assessments/submission/${studentId}/${data.assessment._id}`
+            );
+            if (!isCancelled && subRes.data?.submission) {
+              setAssessmentSubmission(subRes.data.submission);
+            }
+          } catch (subErr) {
+            if (subErr.response?.status !== 404) {
+              console.error("Error fetching assessment submission:", subErr);
+            }
+          }
+        }
       } catch (error) {
         if (error.response?.status !== 404) {
           console.error("Error fetching existing assessment:", error);
@@ -148,8 +170,43 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
       }
     };
 
-    fetchAssessment();
+    fetchAssessmentAndSubmission();
+    return () => {
+      isCancelled = true;
+    };
   }, [job._id]);
+
+  useEffect(() => {
+    const handleAssessmentCompleted = async (event) => {
+      const detail = event?.detail;
+      if (detail?.submission) {
+        if (!detail.assessmentId || !assessment?._id || detail.assessmentId === assessment._id) {
+          setAssessmentSubmission(detail.submission);
+        }
+        return;
+      }
+
+      const userInfo = parseStoredJson("studentInfo", "userInfo");
+      const studentId = userInfo?._id;
+      if (!studentId || !assessment?._id) return;
+
+      try {
+        const { data } = await axios.get(
+          `/api/assessments/submission/${studentId}/${assessment._id}`
+        );
+        if (data?.submission) {
+          setAssessmentSubmission(data.submission);
+        }
+      } catch (err) {
+        if (err.response?.status !== 404) {
+          console.error("Error refreshing assessment submission:", err);
+        }
+      }
+    };
+
+    window.addEventListener("assessmentCompleted", handleAssessmentCompleted);
+    return () => window.removeEventListener("assessmentCompleted", handleAssessmentCompleted);
+  }, [assessment?._id]);
 
   const handleFileChange = (event) => {
     const file = event.target.files[0];
@@ -227,6 +284,7 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
             }
           );
           submission = data.submission;
+          if (submission) setAssessmentSubmission(submission);
         } catch {
           submission = null;
         }
@@ -590,6 +648,7 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
 
               {job.internshipType === "STIPEND" && (
                 <button
+                  type="button"
                   onClick={async () => {
                     if (assessment) {
                       setShowAssessmentModal(true);
@@ -600,10 +659,20 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
                   }}
                   disabled={loadingAssessment}
                   className={`px-4 py-2 rounded-full font-semibold ${
-                    assessment ? "bg-green-500 hover:bg-green-600 text-white" : "bg-orange-500 hover:bg-orange-600 text-white"
+                    assessmentSubmission
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      : assessment
+                      ? "bg-green-500 hover:bg-green-600 text-white"
+                      : "bg-orange-500 hover:bg-orange-600 text-white"
                   }`}
                 >
-                  {assessment ? "Take Assessment" : loadingAssessment ? "Generating..." : "Generate Assessment"}
+                  {loadingAssessment
+                    ? "Generating..."
+                    : assessmentSubmission
+                    ? "Assessment Completed"
+                    : assessment
+                    ? "Take Assessment"
+                    : "Generate Assessment"}
                 </button>
               )}
 
@@ -814,6 +883,9 @@ const ApplyCards = ({ job, onBack, initialOpenDoubt = false }) => {
           assessment={assessment}
           studentId={parseStoredJson("studentInfo", "userInfo")?._id}
           onClose={() => setShowAssessmentModal(false)}
+          onCompleted={(completedSubmission) => {
+            if (completedSubmission) setAssessmentSubmission(completedSubmission);
+          }}
         />
       )}
 

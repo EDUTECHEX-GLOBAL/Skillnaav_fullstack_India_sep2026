@@ -42,7 +42,7 @@ const RegexAndJsonWorkspace = ({ assignment, initialSubmission, onBack, onUpdate
   const [jsonText, setJsonText] = useState(initial.jsonText);
   const [studentNotes, setStudentNotes] = useState(initialSubmission?.studentNotes || "");
   const [versionNote, setVersionNote] = useState(() => getLatestSnapshotNote(initialSubmission));
-  const [saving, setSaving] = useState(false);
+  const [, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionState, setSubmissionState] = useState(initialSubmission || null);
 

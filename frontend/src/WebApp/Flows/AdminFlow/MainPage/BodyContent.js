@@ -1,5 +1,6 @@
 import React from "react";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
+import { getDefaultTabForRole } from "./adminPermissions";
 
 import Dashboard from "./Dashboard";
 import UserManagement from "./UserManagement";
@@ -32,17 +33,40 @@ import { PlatformConfigSettings } from "./Settings/PlatformConfigSettings";
 import { AdminRolesSettings } from "./Settings/AdminRolesSettings";
 import { SecuritySettings } from "./Settings/SecuritySettings";
 import AdminNotifications from "./AdminNotifications";
+import AdminHelp from "./AdminHelp";
 
-const BodyContent = () => {
-  const { selectedTab } = useTabContext();
+export default function BodyContent() {
+  const { selectedTab, adminRole, canAccessTab, handleSelectTab } = useTabContext();
 
   const renderContent = () => {
+    if (!canAccessTab(selectedTab)) {
+      const defaultTab = getDefaultTabForRole(adminRole);
+      return (
+        <div className="max-w-lg mx-auto mt-16 bg-white border border-gray-200 rounded-2xl p-8 text-center shadow-sm">
+          <h2 className="text-lg font-semibold text-gray-800">Access Restricted</h2>
+          <p className="text-sm text-gray-500 mt-2">
+            Your <span className="font-medium text-gray-700">{adminRole}</span> role does not have permission to view this section.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleSelectTab(defaultTab)}
+            className="mt-5 inline-flex items-center px-4 py-2 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition"
+          >
+            Go to Your Workspace
+          </button>
+        </div>
+      );
+    }
+
     switch (selectedTab) {
       case "home":
         return <Dashboard />;
 
       case "notifications":
         return <AdminNotifications />;
+
+      case "admin-help":
+        return <AdminHelp />;
 
       case "user-management":
         return <UserManagement />;
@@ -138,6 +162,4 @@ const BodyContent = () => {
       {renderContent()}
     </div>
   );
-};
-
-export default BodyContent;
+}

@@ -18,8 +18,11 @@ import {
   faUserTie,
   faUserGraduate,
   faSchool,
+  faLifeRing,
 } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
+import { io as ioClient } from "socket.io-client";
+import axios from "../../../../api/axiosInstance";
 import { useTabContext } from "./UserHomePageContext/HomePageContext";
 
 const primaryNavItems = [
@@ -34,6 +37,7 @@ const preSettingsNavItems = [
 
 const postSettingsNavItems = [
   { key: "bin", icon: faTrash, label: "Bin" },
+  { key: "admin-help", icon: faLifeRing, label: "Help" },
 ];
 
 const partnerManagementItems = [
@@ -95,10 +99,48 @@ const SubBadge = ({ children, color = "green" }) => {
   );
 };
 
-const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => {
-  const { handleSelectTab, selectedTab } = useTabContext();
+export default function Sidebar({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) {
+  const { handleSelectTab, selectedTab, canAccessTab, adminRole } = useTabContext();
   const navigate = useNavigate();
   const showLabels = isCompactLayout || isDesktopOpen;
+  const [helpUnreadCount, setHelpUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchHelpUnread = async () => {
+      try {
+        const { data } = await axios.get("/api/admin/help/unread-count");
+        if (isMounted && typeof data?.unreadCount === "number") {
+          setHelpUnreadCount(data.unreadCount);
+        }
+      } catch (_) {}
+    };
+
+    fetchHelpUnread();
+
+    const SOCKET_URL = process.env.REACT_APP_SOCKET_URL || "http://localhost:5000";
+    const socket = ioClient(SOCKET_URL, { withCredentials: true });
+    socket.on("connect", () => socket.emit("joinAdminRoom"));
+    socket.on("admin_help_updated", fetchHelpUnread);
+    window.addEventListener("adminHelpUpdated", fetchHelpUnread);
+
+    return () => {
+      isMounted = false;
+      socket.off("admin_help_updated", fetchHelpUnread);
+      window.removeEventListener("adminHelpUpdated", fetchHelpUnread);
+      socket.disconnect();
+    };
+  }, [adminRole]);
+
+  const visiblePrimaryNavItems = primaryNavItems.filter(({ key }) => canAccessTab(key));
+  const visiblePreSettingsNavItems = preSettingsNavItems.filter(({ key }) => canAccessTab(key));
+  const visiblePostSettingsNavItems = postSettingsNavItems.filter(({ key }) => canAccessTab(key));
+  const visiblePartnerManagementItems = partnerManagementItems.filter(({ key }) => canAccessTab(key));
+  const visiblePaymentManagementItems = paymentManagementItems.filter(({ key }) => canAccessTab(key));
+  const visibleFeedbackManagementItems = feedbackManagementItems.filter(({ key }) => canAccessTab(key));
+  const visibleSupportItems = supportItems.filter(({ key }) => canAccessTab(key));
+  const visibleSubscriptionItems = subscriptionItems.filter(({ key }) => canAccessTab(key));
+  const visibleSettingsItems = settingsItems.filter(({ key }) => canAccessTab(key));
 
   const [partnerOpen, setPartnerOpen] = useState(PARTNER_MANAGEMENT_TABS.has(selectedTab));
   const [paymentOpen, setPaymentOpen] = useState(PAYMENT_MANAGEMENT_TABS.has(selectedTab));
@@ -150,8 +192,13 @@ const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => 
         }`}
       />
       {showLabels && (
-        <span className="min-w-0 text-left whitespace-normal break-words leading-5">
-          {item.label}
+        <span className="min-w-0 flex-1 text-left whitespace-normal break-words leading-5 flex items-center justify-between gap-2">
+          <span>{item.label}</span>
+          {item.key === "admin-help" && helpUnreadCount > 0 && (
+            <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500 text-white">
+              {helpUnreadCount > 99 ? "99+" : helpUnreadCount}
+            </span>
+          )}
         </span>
       )}
     </button>
@@ -291,7 +338,7 @@ const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => 
         <div className="w-full h-full flex flex-col">
           <div className={`flex-1 overflow-y-auto hide-scrollbar ${showLabels ? "px-3 pt-4" : "px-1.5 pt-10"} pb-6`}>
             <ul className="space-y-2">
-              {primaryNavItems.map((item) => (
+              {visiblePrimaryNavItems.map((item) => (
                 <li key={item.key}>
                   <SidebarButton
                     item={item}
@@ -302,63 +349,73 @@ const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => 
                 </li>
               ))}
 
-              <li>
-                <SidebarSection
-                  icon={faClipboardList}
-                  label="Partner Management"
-                  isActive={PARTNER_MANAGEMENT_TABS.has(selectedTab)}
-                  isExpanded={partnerOpen}
-                  setExpanded={setPartnerOpen}
-                  items={partnerManagementItems}
-                />
-              </li>
+              {visiblePartnerManagementItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faClipboardList}
+                    label="Partner Management"
+                    isActive={PARTNER_MANAGEMENT_TABS.has(selectedTab)}
+                    isExpanded={partnerOpen}
+                    setExpanded={setPartnerOpen}
+                    items={visiblePartnerManagementItems}
+                  />
+                </li>
+              )}
 
-              <li>
-                <SidebarSection
-                  icon={faCreditCard}
-                  label="Payment Management"
-                  isActive={PAYMENT_MANAGEMENT_TABS.has(selectedTab)}
-                  isExpanded={paymentOpen}
-                  setExpanded={setPaymentOpen}
-                  items={paymentManagementItems}
-                />
-              </li>
+              {visiblePaymentManagementItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faCreditCard}
+                    label="Payment Management"
+                    isActive={PAYMENT_MANAGEMENT_TABS.has(selectedTab)}
+                    isExpanded={paymentOpen}
+                    setExpanded={setPaymentOpen}
+                    items={visiblePaymentManagementItems}
+                  />
+                </li>
+              )}
 
-              <li>
-                <SidebarSection
-                  icon={faCommentDots}
-                  label="Feedback Management"
-                  isActive={FEEDBACK_MANAGEMENT_TABS.has(selectedTab)}
-                  isExpanded={feedbackOpen}
-                  setExpanded={setFeedbackOpen}
-                  items={feedbackManagementItems}
-                />
-              </li>
+              {visibleFeedbackManagementItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faCommentDots}
+                    label="Feedback Management"
+                    isActive={FEEDBACK_MANAGEMENT_TABS.has(selectedTab)}
+                    isExpanded={feedbackOpen}
+                    setExpanded={setFeedbackOpen}
+                    items={visibleFeedbackManagementItems}
+                  />
+                </li>
+              )}
 
-              <li>
-                <SidebarSection
-                  icon={faHeadset}
-                  label="Support Center"
-                  isActive={SUPPORT_TABS.has(selectedTab)}
-                  isExpanded={supportOpen}
-                  setExpanded={setSupportOpen}
-                  items={supportItems}
-                  itemIconClassName="text-green-500"
-                />
-              </li>
+              {visibleSupportItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faHeadset}
+                    label="Support Center"
+                    isActive={SUPPORT_TABS.has(selectedTab)}
+                    isExpanded={supportOpen}
+                    setExpanded={setSupportOpen}
+                    items={visibleSupportItems}
+                    itemIconClassName="text-green-500"
+                  />
+                </li>
+              )}
 
-              <li>
-                <SidebarSection
-                  icon={faStar}
-                  label="Subscriptions"
-                  isActive={SUBSCRIPTION_TABS.has(selectedTab)}
-                  isExpanded={subscriptionOpen}
-                  setExpanded={setSubscriptionOpen}
-                  items={subscriptionItems}
-                />
-              </li>
+              {visibleSubscriptionItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faStar}
+                    label="Subscriptions"
+                    isActive={SUBSCRIPTION_TABS.has(selectedTab)}
+                    isExpanded={subscriptionOpen}
+                    setExpanded={setSubscriptionOpen}
+                    items={visibleSubscriptionItems}
+                  />
+                </li>
+              )}
 
-              {preSettingsNavItems.map((item) => (
+              {visiblePreSettingsNavItems.map((item) => (
                 <li key={item.key}>
                   <SidebarButton
                     item={item}
@@ -369,18 +426,20 @@ const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => 
                 </li>
               ))}
 
-              <li>
-                <SidebarSection
-                  icon={faCogs}
-                  label="Settings"
-                  isActive={SETTINGS_TABS.has(selectedTab)}
-                  isExpanded={settingsOpen}
-                  setExpanded={setSettingsOpen}
-                  items={settingsItems}
-                />
-              </li>
+              {visibleSettingsItems.length > 0 && (
+                <li>
+                  <SidebarSection
+                    icon={faCogs}
+                    label="Settings"
+                    isActive={SETTINGS_TABS.has(selectedTab)}
+                    isExpanded={settingsOpen}
+                    setExpanded={setSettingsOpen}
+                    items={visibleSettingsItems}
+                  />
+                </li>
+              )}
 
-              {postSettingsNavItems.map((item) => (
+              {visiblePostSettingsNavItems.map((item) => (
                 <li key={item.key}>
                   <SidebarButton
                     item={item}
@@ -409,6 +468,4 @@ const Sidebar = ({ isOpen, isCompactLayout, onClose, isDesktopOpen = true }) => 
       </aside>
     </>
   );
-};
-
-export default Sidebar;
+}

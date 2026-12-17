@@ -88,6 +88,7 @@ const authenticate = asyncHandler(async (req, res, next) => {
   } catch (err) {
     return tokenErrorResponse(res, err);
   }
+  req.tokenPayload = decoded;
 
   const student = await Userwebapp.findById(decoded.id).select("-password");
   if (student) {
@@ -209,6 +210,26 @@ const authorizeAdmin = asyncHandler(async (req, res, next) => {
   next();
 });
 
+const authorizeAdminRoles = (...allowedRoles) =>
+  asyncHandler(async (req, res, next) => {
+    if (req.method === "OPTIONS") return next();
+    if (!req.isAdmin && !req.user?.isAdmin) {
+      return res.status(403).json({ success: false, message: "Not authorized as admin" });
+    }
+    const adminRole = req.user?.adminRole || (req.user?.isAdmin === true ? "Super Admin" : "");
+    // Super Admin retains access to every administrative module.
+    if (req.user?.isAdmin === true || adminRole === "Super Admin") {
+      return next();
+    }
+    if (!allowedRoles.includes(adminRole)) {
+      return res.status(403).json({
+        success: false,
+        message: `Access denied for ${adminRole || "this administrator"} role.`,
+      });
+    }
+    next();
+  });
+
 const partnerProtect = asyncHandler(async (req, res, next) => {
   if (req.method === "OPTIONS") return next();
   const token = extractToken(req);
@@ -243,5 +264,6 @@ module.exports = {
   authorizePartner,
   authorizeSchoolAdmin,
   authorizeAdmin,
+  authorizeAdminRoles,
   partnerProtect,
 };

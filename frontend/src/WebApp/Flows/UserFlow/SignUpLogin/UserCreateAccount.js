@@ -193,10 +193,12 @@ const UnifiedUserRegistration = () => {
   const [savingConsent, setSavingConsent]         = useState(false);
   const [resuming, setResuming]                   = useState(false);
 
-  // OTP resend
-  const [resendTimer, setResendTimer] = useState(30);
-  const [resending, setResending]     = useState(false);
-  const [canResend, setCanResend]     = useState(false);
+  // OTP send / verify / resend states
+  const [sendingOtp, setSendingOtp]     = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [resendTimer, setResendTimer]   = useState(30);
+  const [resending, setResending]       = useState(false);
+  const [canResend, setCanResend]       = useState(false);
 
   // City / university suggestion state
   const [citySuggestions, setCitySuggestions]                         = useState([]);
@@ -239,8 +241,10 @@ const UnifiedUserRegistration = () => {
 
   // Also update if location.state.email arrives or changes
   useEffect(() => {
-    if (location.state?.email && !formData.email) {
-      setFormData((prev) => ({ ...prev, email: location.state.email }));
+    if (location.state?.email) {
+      setFormData((prev) =>
+        prev.email ? prev : { ...prev, email: location.state.email }
+      );
     }
   }, [location.state?.email]);
 
@@ -470,8 +474,11 @@ const UnifiedUserRegistration = () => {
   };
 
   const handleStep1Submit = async () => {
+    if (sendingOtp) return;
     if (!validateStep1()) return;
 
+    setSendingOtp(true);
+    setErrorMessage("");
     try {
       // Check email existence
       const checkRes = await axios.get(`/api/users/check-email?email=${formData.email}`);
@@ -489,15 +496,20 @@ const UnifiedUserRegistration = () => {
       setCanResend(false);
     } catch (error) {
       setErrorMessage(error.response?.data?.message || "Failed to send OTP. Try again.");
+    } finally {
+      setSendingOtp(false);
     }
   };
 
   const handleVerifyOTP = async () => {
+    if (verifyingOtp) return;
     if (!otp) {
       setErrorMessage("Please enter the OTP.");
       return;
     }
 
+    setVerifyingOtp(true);
+    setErrorMessage("");
     try {
       const verifyRes = await axios.post("/api/users/verify-code", {
         email: formData.email,
@@ -521,7 +533,9 @@ const UnifiedUserRegistration = () => {
         setCanResend(true);
       }
     } catch (err) {
-      setErrorMessage("OTP verification failed.");
+      setErrorMessage(err.response?.data?.message || "OTP verification failed.");
+    } finally {
+      setVerifyingOtp(false);
     }
   };
 
@@ -904,8 +918,20 @@ const UnifiedUserRegistration = () => {
               )}
             </button>
           </div>
-          <button type="button" onClick={handleStep1Submit} className="w-full bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 mb-4">
-            Send OTP
+          <button
+            type="button"
+            onClick={handleStep1Submit}
+            disabled={sendingOtp}
+            className="w-full bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 mb-4 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
+          >
+            {sendingOtp ? (
+              <>
+                <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <span>Sending OTP...</span>
+              </>
+            ) : (
+              "Send OTP"
+            )}
           </button>
         </>
       );
@@ -924,21 +950,40 @@ const UnifiedUserRegistration = () => {
             maxLength={6}
             value={otp}
             onChange={(e) => setOtp(e.target.value)}
-            className="w-full mb-4 p-3 border border-gray-300 rounded-lg"
+            disabled={verifyingOtp}
+            className="w-full mb-4 p-3 border border-gray-300 rounded-lg disabled:bg-gray-50 disabled:cursor-not-allowed"
             placeholder="Enter OTP"
           />
-          <button onClick={handleVerifyOTP} className="w-full bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 mb-4">
-            Verify & Continue
+          <button
+            type="button"
+            onClick={handleVerifyOTP}
+            disabled={verifyingOtp}
+            className="w-full bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 mb-4 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
+          >
+            {verifyingOtp ? (
+              <>
+                <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                <span>Verifying...</span>
+              </>
+            ) : (
+              "Verify & Continue"
+            )}
           </button>
           <div className="flex justify-between items-center mb-4">
             <button
+              type="button"
               onClick={handleResendOTP}
-              disabled={!canResend || resending}
-              className={`text-sm font-medium ${canResend ? "text-blue-500 hover:underline" : "text-gray-400 cursor-not-allowed"}`}
+              disabled={!canResend || resending || verifyingOtp}
+              className={`text-sm font-medium ${canResend && !verifyingOtp ? "text-blue-500 hover:underline" : "text-gray-400 cursor-not-allowed"}`}
             >
               {resending ? "Resending..." : canResend ? "Resend OTP" : `Resend in ${resendTimer}s`}
             </button>
-            <button onClick={() => setCurrentStep(1)} className="text-sm text-gray-600 hover:text-blue-500">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(1)}
+              disabled={verifyingOtp}
+              className="text-sm text-gray-600 hover:text-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               Change Details
             </button>
           </div>

@@ -17,7 +17,7 @@
 
 const mongoose    = require("mongoose");
 const Ticket      = require("../models/Ticket");
-const { Message, decryptMessages, decryptText } = require("../models/Message");
+const { Message, decryptMessage, decryptMessages, decryptText } = require("../models/Message");
 
 const toBuffer = (data) => {
   if (!data) return null;
@@ -246,7 +246,10 @@ exports.getMessages = async (req, res) => {
     });
     if (!ticket) return res.status(404).json({ message: "Ticket not found" });
 
-    const raw = await Message.find({ ticketId: ticket._id }).sort({ createdAt: 1 }).lean();
+    const raw = await Message.find({ ticketId: ticket._id })
+      .sort({ createdAt: 1 })
+      .populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" })
+      .lean();
 
     // FIXED: use buildAttachmentUrls helper — single /preview URL, no stray /download
     const messages = decryptMessages(raw).map(msg => ({
@@ -267,7 +270,9 @@ exports.sendMessage = async (req, res) => {
     const partnerId   = req.user._id || req.user.id;
     const partnerName = req.user.companyName || req.user.name || "Partner";
     const text        = (req.body?.text || "").trim();
-    const replyTo     = req.body?.replyTo || undefined;
+    const replyTo     = req.body?.replyTo && mongoose.Types.ObjectId.isValid(req.body.replyTo)
+      ? req.body.replyTo
+      : undefined;
     const files       = req.files || [];
     const oid         = toObjectId(partnerId);
 
@@ -300,6 +305,10 @@ exports.sendMessage = async (req, res) => {
       read:    false,
     });
 
+    if (message.replyTo) {
+      await message.populate({ path: "replyTo", select: "text senderName senderRole attachments createdAt" });
+    }
+
     const preview = text || (files.length ? `📎 ${files[0].originalname}` : "");
     await Ticket.findByIdAndUpdate(ticket._id, {
       lastMessage:     decryptText(preview).substring(0, 100),
@@ -308,7 +317,7 @@ exports.sendMessage = async (req, res) => {
     });
 
     // FIXED: use buildAttachmentUrls helper — single /preview URL, no stray /download
-    const msgObj = message.toObject ? message.toObject() : { ...message };
+    const msgObj = decryptMessage(message.toObject ? message.toObject() : { ...message });
     const safeMessage = {
       ...msgObj,
       attachments: buildAttachmentUrls(ticket._id, message._id, msgObj.attachments || []),

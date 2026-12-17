@@ -3,7 +3,9 @@ const router = express.Router();
 const Feedback = require('../../models/webapp-models/Feedback');
 const mongoose = require('mongoose');
 
-router.get('/summary', async (req, res) => {
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require('../../middlewares/authMiddleware');
+
+router.get('/summary', authenticate, authorizeAdmin, authorizeAdminRoles('Support Admin'), async (req, res) => {
   try {
     const flow = req.query.flow && req.query.flow !== 'all' ? req.query.flow : null;
     const timeRange = req.query.timeRange || '30d';

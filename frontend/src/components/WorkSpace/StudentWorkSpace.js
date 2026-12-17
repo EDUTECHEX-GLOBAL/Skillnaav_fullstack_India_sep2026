@@ -18,7 +18,10 @@ import DiagramAndWhiteboardWorkspace from "./DiagramAndWhiteboardWorkspace";
 import DataAndDocWorkspace from "./DataAndDocWorkspace";
 import Scripted3DWorkspace from "./Scripted3DWorkspace";
 import RegexAndJsonWorkspace from "./RegexAndJsonWorkspace";
-import ThreeDViewport from "./ThreeDViewport";
+import TaskDocumentsSection, {
+  WorkspaceFilePreviewModal,
+  collectSubmissionFiles,
+} from "./TaskDocumentsSection";
 import { formatDueDateTime, isAssignmentPastDue } from "./activitySync";
 import {
   WORK_SPACE_SECTORS,
@@ -28,13 +31,6 @@ import {
 
 const getStudentToken = () =>
   localStorage.getItem("userToken") || sessionStorage.getItem("userToken") || "";
-
-const resolveFileUrl = (url = "") => {
-  if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  const base = (process.env.REACT_APP_API_BASE || "").replace(/\/+$/, "");
-  return `${base}${url.startsWith("/") ? url : `/${url}`}`;
-};
 
 const StudentWorkSpace = () => {
   const [assignments, setAssignments] = useState([]);
@@ -146,7 +142,7 @@ const StudentWorkSpace = () => {
     };
 
     return (
-      <div className="p-2 sm:p-4">
+      <div className="p-2 sm:p-4 space-y-4">
         {mode === "code" || mode === "web" ? (
           <CodeCompilerWorkspace
             assignment={activeAssignment}
@@ -198,6 +194,15 @@ const StudentWorkSpace = () => {
             cadConfig={cadConfig}
             onBack={handleWorkspaceBack}
             onUpdated={(updatedSub) => setActiveSubmission(updatedSub)}
+          />
+        )}
+
+        {activeAssignment?._id && (
+          <TaskDocumentsSection
+            assignment={activeAssignment}
+            submission={activeSubmission}
+            role="student"
+            onSubmissionUpdated={(updatedSub) => setActiveSubmission(updatedSub)}
           />
         )}
       </div>
@@ -418,26 +423,51 @@ const StudentWorkSpace = () => {
 
                         {a.starterFiles?.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
-                            {a.starterFiles.map((sf) => {
-                              const is3d = ["stl", "step", "stp", "iges", "igs"].includes(sf.fileFormat);
-                              return is3d ? (
+                            {a.starterFiles.map((sf) => (
+                              <button
+                                key={sf._id || sf.fileName}
+                                type="button"
+                                onClick={() =>
+                                  setPreviewFile({
+                                    assignmentId: a._id,
+                                    file: sf,
+                                    isStarter: true,
+                                    submissionId: sub?._id || "",
+                                  })
+                                }
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
+                              >
+                                📄 {sf.fileName}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {(() => {
+                          const myDocs = collectSubmissionFiles(sub);
+                          if (myDocs.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {myDocs.map((df) => (
                                 <button
-                                  key={sf._id || sf.fileName}
+                                  key={df._id || df.fileUrl}
                                   type="button"
                                   onClick={() =>
                                     setPreviewFile({
-                                      fileName: sf.fileName,
-                                      fileUrl: resolveFileUrl(sf.fileUrl),
+                                      assignmentId: a._id,
+                                      file: df,
+                                      isStarter: false,
+                                      submissionId: sub?._id || "",
                                     })
                                   }
-                                  className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 shadow-xs"
+                                  className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 shadow-xs cursor-pointer"
                                 >
-                                  👁 Preview {sf.fileName}
+                                  📎 {df.fileName}
                                 </button>
-                              ) : null;
-                            })}
-                          </div>
-                        )}
+                              ))}
+                            </div>
+                          );
+                        })()}
 
                         {sub?.grade?.score !== null && sub?.grade?.score !== undefined && (
                           <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 p-2.5 text-xs sm:text-sm text-emerald-900 shadow-2xs">
@@ -737,29 +767,15 @@ const StudentWorkSpace = () => {
         </div>
       )}
 
-      {/* Starter 3D File Preview Modal */}
+      {/* Secure Task Document & 3D File Preview Modal */}
       {previewFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-4 shadow-xl space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                3D Reference Preview: {previewFile.fileName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPreviewFile(null)}
-                className="rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-              >
-                Close
-              </button>
-            </div>
-            <ThreeDViewport
-              fileUrl={previewFile.fileUrl}
-              fileName={previewFile.fileName}
-              className="h-[420px]"
-            />
-          </div>
-        </div>
+        <WorkspaceFilePreviewModal
+          previewItem={previewFile}
+          assignmentId={previewFile.assignmentId}
+          submissionId={previewFile.submissionId || ""}
+          role="student"
+          onClose={() => setPreviewFile(null)}
+        />
       )}
     </div>
   );

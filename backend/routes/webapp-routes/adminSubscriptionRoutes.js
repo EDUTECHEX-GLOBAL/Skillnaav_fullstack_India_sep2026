@@ -9,8 +9,9 @@ const {
   getSubscriptionOverview,
 } = require("../../controllers/adminSubscriptionController");
 
-// TODO: Uncomment when admin auth middleware is ready
-// const { adminProtect } = require("../../middlewares/authMiddleware");
+const { authenticate, authorizeAdmin, authorizeAdminRoles } = require("../../middlewares/authMiddleware");
+
+router.use(authenticate, authorizeAdmin, authorizeAdminRoles("Finance Admin"));
 
 // GET /api/admin/subscriptions/overview
 router.get("/overview", getSubscriptionOverview);

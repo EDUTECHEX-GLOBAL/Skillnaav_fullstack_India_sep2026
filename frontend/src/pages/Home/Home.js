@@ -43,7 +43,7 @@ function Home() {
   }, [edutechexData, dispatch]);
 
   return (
-    <div className="font-inter">
+    <div className="font-poppins">
 
       {/* ✅ ADDED: Helmet for homepage SEO — was completely missing before */}
       <Helmet>

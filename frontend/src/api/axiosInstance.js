@@ -6,6 +6,16 @@ const axiosInstance = axios.create({
 });
 
 axiosInstance.interceptors.request.use((config) => {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname.startsWith("/admin-main-page")
+  ) {
+    const adminToken = localStorage.getItem("adminToken");
+    if (adminToken && adminToken !== "null" && adminToken !== "undefined") {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${adminToken}`;
+    }
+  }
   console.log("🚀 API Request:", `${config.baseURL}${config.url}`);
   return config;
 });

@@ -3,6 +3,10 @@ import axios from "../../../../api/axiosInstance";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toCalendarDateInput, parseCalendarDateNoon } from "../../../../utils/dateUtils";
+import {
+  getMockInterviewErrorMessage,
+  createUiError,
+} from "../../../../utils/mockInterviewErrors";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCalendarAlt,
@@ -412,8 +416,11 @@ const InternshipCard = ({ internship, onSelect }) => (
   </div>
 );
 
-const getPartnerAuthToken = () =>
-  localStorage.getItem("partnerToken") || localStorage.getItem("token");
+const getPartnerAuthToken = () => {
+  const raw =
+    localStorage.getItem("partnerToken") || localStorage.getItem("token") || "";
+  return String(raw).replace(/^"|"$/g, "").trim();
+};
 
 const MockInterviewResults = () => {
   const partnerId = localStorage.getItem("partnerId");
@@ -448,6 +455,8 @@ const MockInterviewResults = () => {
     endTime: "",
   });
   const [deletingScheduleId, setDeletingScheduleId] = useState(null); // Delete schedule Modal
+  const [deletingSchedule, setDeletingSchedule] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [isTimelineOpen, setIsTimelineOpen] = useState(false); // Timeline accordion toggle
   const timelineRef = useRef(null);
 
@@ -502,21 +511,39 @@ const MockInterviewResults = () => {
 
     let cancelled = false;
     const fetchInternships = async () => {
+      const token = getPartnerAuthToken();
+      if (!token) {
+        if (!cancelled) {
+          setError("Your session has expired. Please log in again.");
+          setLoading(false);
+        }
+        return;
+      }
+      if (!partnerId) {
+        if (!cancelled) {
+          setError("Partner account ID is missing. Please log in again.");
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const { data } = await axios.get(`/api/interns/partner/${partnerId}`, {
           headers: {
-            Authorization: `Bearer ${getPartnerAuthToken()}`,
+            Authorization: `Bearer ${token}`,
           },
         });
         if (cancelled) return;
-        const items = (data?.data || []).filter(
+        if (!Array.isArray(data?.data)) {
+          throw createUiError("Received an invalid internships response from the server.");
+        }
+        const items = data.data.filter(
           (item) => item.internshipType !== "FREE",
         );
         setInternships(items);
       } catch (err) {
         console.error("Failed to load internships:", err);
         if (!cancelled) {
-          setError("Could not load internships. Please refresh.");
+          setError(getMockInterviewErrorMessage(err, "load"));
         }
       } finally {
         if (!cancelled) {
@@ -565,7 +592,11 @@ const MockInterviewResults = () => {
 
         if (cancelled) return;
 
-        const miList = miRes?.data || [];
+        if (!Array.isArray(miRes?.data)) {
+          throw createUiError("Received an invalid mock interview response from the server.");
+        }
+
+        const miList = miRes.data;
         const subData = subRes?.data || {};
         const offerData = offerRes?.data || {};
 
@@ -613,7 +644,7 @@ const MockInterviewResults = () => {
       } catch (err) {
         console.error("Failed to load internship mock details:", err);
         if (!cancelled) {
-          setError("Failed to load mock interview results. Please try again.");
+          setError(getMockInterviewErrorMessage(err, "load"));
         }
       } finally {
         if (!cancelled) {
@@ -674,18 +705,17 @@ const MockInterviewResults = () => {
       setMockInterviews(miList || []);
       setEditingSchedule(null);
     } catch (err) {
-      setEditFormError(
-        err?.response?.data?.error ||
-          err?.response?.data?.message ||
-          "Failed to update schedule. Please try again."
-      );
+      console.error("Failed to update mock interview schedule:", err);
+      setEditFormError(getMockInterviewErrorMessage(err, "update"));
     } finally {
       setSavingEdit(false);
     }
   };
 
   const handleDeleteSchedule = async () => {
-    if (!deletingScheduleId) return;
+    if (!deletingScheduleId || deletingSchedule) return;
+    setDeleteError("");
+    setDeletingSchedule(true);
     try {
       await axios.delete(`/api/mock-interviews/${deletingScheduleId}`, {
         headers: {
@@ -701,13 +731,18 @@ const MockInterviewResults = () => {
           },
         },
       );
-      setMockInterviews(miList || []);
+      const safeList = Array.isArray(miList) ? miList : [];
+      setMockInterviews(safeList);
       setDeletingScheduleId(null);
+      setDeleteError("");
       if (activeMockId === deletingScheduleId) {
-        setActiveMockId(miList.length > 0 ? miList[0]._id : null);
+        setActiveMockId(safeList.length > 0 ? safeList[0]._id : null);
       }
     } catch (err) {
-      alert("Failed to delete scheduled interview.");
+      console.error("Failed to delete scheduled interview:", err);
+      setDeleteError(getMockInterviewErrorMessage(err, "delete"));
+    } finally {
+      setDeletingSchedule(false);
     }
   };
 
@@ -1611,20 +1646,34 @@ const MockInterviewResults = () => {
               </p>
             </div>
 
+            {deleteError && (
+              <div
+                role="alert"
+                className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl px-3.5 py-2.5 text-left"
+              >
+                {deleteError}
+              </div>
+            )}
+
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setDeletingScheduleId(null)}
-                className="flex-1 py-3 bg-slate-50 hover:bg-slate-100 text-slate-550 rounded-xl font-bold transition text-xs"
+                disabled={deletingSchedule}
+                onClick={() => {
+                  setDeletingScheduleId(null);
+                  setDeleteError("");
+                }}
+                className="flex-1 py-3 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-slate-550 rounded-xl font-bold transition text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={deletingSchedule}
                 onClick={handleDeleteSchedule}
-                className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold transition shadow-sm text-xs"
+                className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl font-bold transition shadow-sm text-xs"
               >
-                Delete Slot
+                {deletingSchedule ? "Deleting..." : "Delete Slot"}
               </button>
             </div>
           </div>

@@ -17,6 +17,44 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_SIGNUP_CLIENT_ID);
 // Helper function to check required fields (not used in provided logic but kept for completeness)
 const areFieldsFilled = (fields) => fields.every((field) => field);
 
+// Strict backend partner email validation helper
+const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}$/;
+const validatePartnerEmail = (email) => {
+  if (!email || !String(email).trim()) {
+    return "Email is required";
+  }
+  const cleaned = String(email).trim().toLowerCase();
+  if (cleaned.length > 254 || cleaned.includes("..")) {
+    return "Please enter a valid email address";
+  }
+  const atParts = cleaned.split("@");
+  if (atParts.length !== 2) {
+    return "Please enter a valid email address";
+  }
+  const [localPart, domain] = atParts;
+  if (
+    !localPart ||
+    !domain ||
+    localPart.length > 64 ||
+    localPart.startsWith(".") ||
+    localPart.endsWith(".") ||
+    domain.startsWith("-") ||
+    domain.endsWith("-") ||
+    domain.startsWith(".") ||
+    domain.endsWith(".")
+  ) {
+    return "Please enter a valid email address";
+  }
+  const domainParts = domain.split(".");
+  if (domainParts.length < 2 || domainParts[domainParts.length - 1].length < 2) {
+    return "Please enter a valid email address";
+  }
+  if (!STRICT_EMAIL_REGEX.test(cleaned)) {
+    return "Please enter a valid email address";
+  }
+  return "";
+};
+
 // Generate a random OTP
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString(); // Generates a 6-digit OTP
@@ -28,14 +66,15 @@ const generateOTP = () => {
 
 // Check if email exists
 const checkEmailExists = asyncHandler(async (req, res) => {
-  const { email } = req.body;
+  const { email } = req.body || {};
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(email.trim())) {
+  const emailErr = validatePartnerEmail(email);
+  if (emailErr) {
     res.status(400);
-    throw new Error("Invalid email address.");
+    throw new Error(emailErr);
   }
 
-  const cleanEmail = email.trim();
+  const cleanEmail = String(email).trim().toLowerCase();
   const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
   const partnerExists = await Partnerwebapp.findOne({ email: emailRegex });
@@ -55,14 +94,15 @@ const checkEmailExists = asyncHandler(async (req, res) => {
 
 // Send OTP for partner signup
 const sendPartnerVerificationCode = asyncHandler(async (req, res) => {
-  const { email } = req.body;
+  const { email } = req.body || {};
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(email.trim())) {
+  const emailErr = validatePartnerEmail(email);
+  if (emailErr) {
     res.status(400);
-    throw new Error("Invalid email address. Please provide an email with a valid domain.");
+    throw new Error(emailErr);
   }
 
-  const cleanEmail = email.trim();
+  const cleanEmail = String(email).trim().toLowerCase();
   const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
   const existing = await Partnerwebapp.findOne({ email: emailRegex });
@@ -80,15 +120,15 @@ const sendPartnerVerificationCode = asyncHandler(async (req, res) => {
   const otp = generateOTP();
   const otpExpiration = Date.now() + 5 * 60 * 1000; // OTP valid for 5 minutes
 
-  // Store OTP in separate verification model
+  // Store OTP in separate verification model using normalized email
   await PartnerEmailVerification.findOneAndUpdate(
-    { email },
-    { otp, otpExpiration },
+    { email: cleanEmail },
+    { email: cleanEmail, otp, otpExpiration },
     { upsert: true, new: true },
   );
 
   await notifyUser(
-    email,
+    cleanEmail,
     "Edutechex Partner Email Verification Code",
     generateOtpEmailHtml(otp, "creating your Edutechex partner account"),
   );
@@ -98,9 +138,17 @@ const sendPartnerVerificationCode = asyncHandler(async (req, res) => {
 
 // Verify OTP
 const verifyPartnerOTP = asyncHandler(async (req, res) => {
-  const { email, otp } = req.body;
+  const { email, otp } = req.body || {};
 
-  const record = await PartnerEmailVerification.findOne({ email });
+  const emailErr = validatePartnerEmail(email);
+  if (emailErr) {
+    res.status(400);
+    throw new Error(emailErr);
+  }
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const record = await PartnerEmailVerification.findOne({ email: emailRegex });
 
   if (!record || record.otp !== otp || Date.now() > record.otpExpiration) {
     res.status(400);
@@ -108,7 +156,7 @@ const verifyPartnerOTP = asyncHandler(async (req, res) => {
   }
 
   // Delete the record after verification
-  await PartnerEmailVerification.deleteOne({ email });
+  await PartnerEmailVerification.deleteMany({ email: emailRegex });
 
   res.status(200).json({ success: true, message: "OTP verified" });
 });
@@ -123,15 +171,21 @@ const registerPartner = asyncHandler(async (req, res) => {
     confirmPassword,
     universityName,
     institutionId,
-  } = req.body;
+  } = req.body || {};
 
   // File object from req.file (Requires Multer middleware on the route)
   const profileImageFile = req.file;
 
-  // 1. Check for required text fields
+  // 1. Validate email strictly first
+  const emailErr = validatePartnerEmail(email);
+  if (emailErr) {
+    res.status(400);
+    throw new Error(emailErr);
+  }
+
+  // 2. Check for required text fields
   if (
     !name ||
-    !email ||
     !password ||
     !confirmPassword ||
     !universityName ||
@@ -170,7 +224,7 @@ const registerPartner = asyncHandler(async (req, res) => {
   }
 
   // 4. Check if email is already registered
-  const cleanEmail = email.trim();
+  const cleanEmail = String(email).trim().toLowerCase();
   const emailRegex = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
   const existingPartner = await Partnerwebapp.findOne({ email: emailRegex });
   const existingUser = await Userwebapp.findOne({ email: emailRegex });
@@ -186,8 +240,8 @@ const registerPartner = asyncHandler(async (req, res) => {
 
   // 5. Create new partner
   const partner = await Partnerwebapp.create({
-    name,
-    email,
+    name: String(name).trim(),
+    email: cleanEmail,
     password,
     universityName,
     institutionId,

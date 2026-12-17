@@ -1182,13 +1182,6 @@ const EditModalBody = ({
             label="Start Date"
             value={si.startDate ? String(si.startDate).slice(0, 10) : ""}
             onChange={(val) => handleDateChange("startDate", val)}
-            min={(() => {
-              const now = new Date();
-              const y = now.getFullYear();
-              const m = String(now.getMonth() + 1).padStart(2, "0");
-              const d = String(now.getDate()).padStart(2, "0");
-              return `${y}-${m}-${d}`;
-            })()}
           />
           <DateInput
             label="End Date"
@@ -1813,16 +1806,6 @@ const YourJobPosts = () => {
     if (cPhoneErr) {
       showNotification(cPhoneErr, "Validation Notice", "error");
       return;
-    }
-
-    if (selectedInternship.startDate) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const s = new Date(String(selectedInternship.startDate).slice(0, 10) + "T00:00:00");
-      if (!isNaN(s.getTime()) && s < today) {
-        showNotification("Start Date cannot be a past date.", "Validation Notice", "error");
-        return;
-      }
     }
 
     if (selectedInternship.startDate && selectedInternship.endDateOrDuration) {

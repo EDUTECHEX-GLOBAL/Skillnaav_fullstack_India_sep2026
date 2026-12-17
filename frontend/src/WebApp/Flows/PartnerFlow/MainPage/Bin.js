@@ -84,7 +84,7 @@ const Bin = () => {
   return (
     <div
       className="bg-white p-4 sm:p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col h-full min-h-[500px]"
-      style={{ fontFamily: "'Inter', sans-serif" }}
+      style={{ fontFamily: "'Poppins', sans-serif" }}
     >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-slate-100 mb-5 sm:mb-6">

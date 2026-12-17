@@ -91,7 +91,7 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl h-[600px] max-h-[90vh] flex flex-col overflow-hidden border border-gray-100">
         {/* Header */}
         <div
@@ -99,9 +99,9 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
             background: "linear-gradient(135deg, #e11d48 0%, #db2777 100%)",
             color: "#ffffff",
           }}
-          className="px-6 py-4 flex items-center justify-between shadow-md"
+          className="px-4 sm:px-6 py-4 flex items-center justify-between gap-3 shadow-md shrink-0"
         >
-          <div className="flex-1 pr-3">
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <span
                 style={{ backgroundColor: "rgba(255, 255, 255, 0.2)", color: "#ffffff" }}
@@ -110,7 +110,7 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
                 Internship Doubt
               </span>
             </div>
-            <h3 style={{ color: "#ffffff" }} className="text-lg font-bold truncate mt-1">
+            <h3 style={{ color: "#ffffff" }} className="text-base sm:text-lg font-bold truncate mt-1">
               {internship?.jobTitle || "Internship Doubt"}
             </h3>
             <p style={{ color: "#ffe4e6" }} className="text-xs truncate">
@@ -118,9 +118,10 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             style={{ backgroundColor: "rgba(255, 255, 255, 0.2)", color: "#ffffff" }}
-            className="w-8 h-8 rounded-full hover:bg-white/30 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 shrink-0 rounded-full hover:bg-white/30 flex items-center justify-center transition-colors cursor-pointer"
             aria-label="Close"
           >
             <FaTimes size={15} />
@@ -217,14 +218,14 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
         </div>
 
         {/* Input Footer */}
-        <form onSubmit={handleSend} className="p-3 bg-white border-t border-gray-200 flex items-center gap-2">
+        <form onSubmit={handleSend} className="p-3 bg-white border-t border-gray-200 flex items-center gap-2 shrink-0">
           <input
             type="text"
             placeholder="Type your doubt or question..."
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             disabled={sending}
-            className="flex-1 px-4 py-2.5 text-sm border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 disabled:opacity-60"
+            className="flex-1 min-w-0 !mt-0 px-4 py-2.5 text-sm border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 disabled:opacity-60"
           />
           <button
             type="submit"
@@ -234,7 +235,7 @@ const InternshipDoubtModal = ({ isOpen, onClose, internship, studentInfo }) => {
               color: "#ffffff",
               boxShadow: "0 2px 6px rgba(225, 29, 72, 0.3)",
             }}
-            className="flex items-center justify-center gap-1.5 px-5 py-2.5 font-semibold rounded-full text-sm shadow transition-all duration-150 active:scale-95 disabled:cursor-not-allowed cursor-pointer"
+            className="shrink-0 flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 font-semibold rounded-full text-sm shadow transition-all duration-150 active:scale-95 disabled:cursor-not-allowed cursor-pointer"
           >
             {sending ? (
               <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>

@@ -104,7 +104,7 @@ export const msgReducer = (s, a) => {
 
 // ─── Styles ───────────────────────────────────────────────────
 export const S = {
-  appShell: { height: "100%", maxHeight: "100%", width: "100%", display: "flex", background: "#F7F8FC", overflow: "hidden", fontFamily: "'DM Sans','Inter',sans-serif", flex: 1, minHeight: 0 },
+  appShell: { height: "100%", maxHeight: "100%", width: "100%", display: "flex", background: "#F7F8FC", overflow: "hidden", fontFamily: "'Poppins', sans-serif", flex: 1, minHeight: 0 },
   rowFull:  { height: "100%", maxHeight: "100%", width: "100%", display: "flex", overflow: "hidden", minWidth: 0, flex: 1, minHeight: 0 },
   sidebarWrap: { width: 300, minWidth: 260, maxWidth: 320, flexShrink: 0, height: "100%", background: "#fff", borderRight: "1px solid #EAECF4", display: "flex", flexDirection: "column", overflow: "hidden" },
   chatCol:  { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", height: "100%", background: "#F7F8FC", overflow: "hidden" },
@@ -141,10 +141,9 @@ export const ACTIVE_WRAP = { display: "flex", alignItems: "center", gap: 4, font
 
 // ─── Global CSS ───────────────────────────────────────────────
 export const globalCss = `
-  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html, body, #root { height: 100%; width: 100%; }
-  body { font-family: 'DM Sans','Inter',sans-serif; background: #F7F8FC; -webkit-font-smoothing: antialiased; }
+  body { font-family: 'Poppins', sans-serif; background: #F7F8FC; -webkit-font-smoothing: antialiased; }
   ::-webkit-scrollbar { width: 4px; height: 4px; }
   ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.28); border-radius: 999px; }
   ::-webkit-scrollbar-track { background: transparent; }

@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const MockInterview = require("../models/webapp-models/MockInterviewModel");
 const StudentMockInterview = require("../models/webapp-models/StudentMockInterviewModel");
 const Internship = require("../models/webapp-models/internshipPostModel");
@@ -158,13 +159,17 @@ exports.createMockInterviews = async (req, res) => {
     }
     res.status(200).json(saved);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("createMockInterviews error:", error);
+    res.status(500).json({ error: "Failed to save mock interview schedule. Please try again." });
   }
 };
 
 exports.getMockInterviewsByInternship = async (req, res) => {
   try {
     const { internshipId } = req.params;
+    if (!internshipId || !mongoose.Types.ObjectId.isValid(internshipId)) {
+      return res.status(400).json({ error: "Invalid internshipId" });
+    }
     const mockInterviews = await MockInterview.find({ internshipId }).sort({ weekNumber: 1 });
 
     await Promise.all(
@@ -178,18 +183,8 @@ exports.getMockInterviewsByInternship = async (req, res) => {
 
     res.status(200).json(mockInterviews);
   } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-exports.deleteMockInterview = async (req, res) => {
-  try {
-    const { id } = req.params;
-    await MockInterview.findByIdAndDelete(id);
-    await StudentMockInterview.deleteMany({ mockInterviewId: id });
-    res.status(200).json({ message: "Deleted successfully" });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("getMockInterviewsByInternship error:", error);
+    res.status(500).json({ error: "Failed to load mock interviews. Please try again." });
   }
 };
 
@@ -199,6 +194,9 @@ exports.getStudentMockInterviews = async (req, res) => {
     
     if (!internshipId || !studentId) {
       return res.status(400).json({ error: "Missing internshipId or studentId" });
+    }
+    if (!mongoose.Types.ObjectId.isValid(internshipId) || !mongoose.Types.ObjectId.isValid(studentId)) {
+      return res.status(400).json({ error: "Invalid internshipId or studentId" });
     }
 
     // Get all mock interviews for this internship
@@ -227,7 +225,8 @@ exports.getStudentMockInterviews = async (req, res) => {
     
     res.status(200).json(result);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("getStudentMockInterviews error:", error);
+    res.status(500).json({ error: "Failed to load your mock interviews. Please try again." });
   }
 };
 
@@ -348,7 +347,8 @@ Return ONLY a valid JSON object in this format:
     
     res.status(200).json({ message: "Submitted successfully", data: studentMi });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("submitMockInterview error:", error);
+    res.status(500).json({ error: "Failed to submit your mock interview. Please try again." });
   }
 };
 
@@ -419,7 +419,7 @@ Return ONLY a valid JSON object in this format:
     res.status(200).json(parsed);
   } catch (error) {
     console.error("evaluateAnswer error:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: "Unable to evaluate your answer right now. Please try again." });
   }
 };
 
@@ -721,13 +721,17 @@ exports.updateMockInterview = async (req, res) => {
     
     return res.status(200).json({ success: true, mockInterview: updated });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("updateMockInterview error:", error);
+    res.status(500).json({ error: "Failed to update mock interview schedule. Please try again." });
   }
 };
 
 exports.deleteMockInterview = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: "Invalid mock interview ID" });
+    }
     const deleted = await MockInterview.findByIdAndDelete(id);
     if (!deleted) {
       return res.status(404).json({ error: "Mock interview not found" });
@@ -735,7 +739,8 @@ exports.deleteMockInterview = async (req, res) => {
     await StudentMockInterview.deleteMany({ mockInterviewId: id });
     return res.status(200).json({ success: true, message: "Mock interview deleted successfully" });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error("deleteMockInterview error:", error);
+    res.status(500).json({ error: "Failed to delete mock interview. Please try again." });
   }
 };
 

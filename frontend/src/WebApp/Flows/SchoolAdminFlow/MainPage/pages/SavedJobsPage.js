@@ -664,18 +664,18 @@ const SavedJobsPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 font-poppins">
-      {/* -- Header -- */}
-      <div className="sticky top-0 z-30 bg-white border-b border-gray-100 shadow-sm px-6 py-4">
+    <div className="min-h-full bg-gray-50 font-poppins -m-3 sm:-m-4">
+      {/* -- Header (non-sticky so scrolled cards never appear above/under it) -- */}
+      <div className="bg-white border-b border-gray-100 shadow-sm px-4 sm:px-6 py-4">
         <div className="max-w-6xl mx-auto">
           {/* Title row */}
-          <div className="flex items-center gap-3 mb-5 mt-2">
-            <div className="w-12 h-12 rounded-xl bg-green-500 flex items-center justify-center shadow-sm">
-              <FaBookmark className="text-white text-xl" />
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-green-500 flex items-center justify-center shadow-sm shrink-0">
+              <FaBookmark className="text-white text-lg sm:text-xl" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">Saved Jobs</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Saved Jobs</h1>
             {!loading && (
-              <span className="ml-2 px-3 py-1 rounded-full bg-green-100 text-green-700 text-sm font-semibold">
+              <span className="ml-1 sm:ml-2 px-3 py-1 rounded-full bg-green-100 text-green-700 text-xs sm:text-sm font-semibold whitespace-nowrap">
                 {allSaved.length} saved
               </span>
             )}
@@ -684,7 +684,7 @@ const SavedJobsPage = () => {
       </div>
 
       {/* -- Grid -- */}
-      <div className="p-6 max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {/* Loading skeletons */}
         {loading &&
           Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
