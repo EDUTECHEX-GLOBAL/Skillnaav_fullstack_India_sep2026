@@ -9,8 +9,11 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
 import adminImage from "../../../../assets-webapp/partner.jpg";
 
+const sanitizeOtp = (value) => String(value ?? "").replace(/\D/g, "").slice(0, 6);
+
 const validationSchema = Yup.object({
   otp: Yup.string()
+    .transform((val) => sanitizeOtp(val))
     .required("Required")
     .matches(/^\d{6}$/, "OTP must be 6 digits"),
   password: Yup.string()
@@ -116,7 +119,7 @@ const AdminResetPassword = () => {
     try {
       const response = await axios.post("/api/admin/reset-password", {
         email,
-        otp: values.otp,
+        otp: sanitizeOtp(values.otp),
         newPassword: values.password,
       });
       // ✅ Show success popup immediately (no loading screen)
@@ -236,12 +239,22 @@ const AdminResetPassword = () => {
 
                   {/* OTP */}
                   <div className="relative">
-                    <Field
-                      type="text"
-                      name="otp"
-                      placeholder="Enter 6-digit OTP"
-                      className="w-full p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-400"
-                    />
+                    <Field name="otp">
+                      {({ field, form }) => (
+                        <input
+                          {...field}
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="Enter 6-digit OTP"
+                          value={field.value || ""}
+                          onChange={(e) => {
+                            form.setFieldValue("otp", sanitizeOtp(e.target.value));
+                          }}
+                          className="w-full p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-400"
+                        />
+                      )}
+                    </Field>
                     <ErrorMessage
                       name="otp"
                       component="div"

@@ -230,7 +230,8 @@ const resetPassword = async (req, res) => {
         .json({ message: "OTP expired. Please request a new OTP." });
     }
 
-    const isOtpMatch = await bcrypt.compare(otp, user.resetPasswordOtpHash);
+    const cleanOtp = String(otp || "").replace(/\D/g, "");
+    const isOtpMatch = await bcrypt.compare(cleanOtp, user.resetPasswordOtpHash);
     if (!isOtpMatch) {
       return res
         .status(400)
@@ -368,7 +369,8 @@ const verifyLoginOtp = async (req, res) => {
         .json({ message: "OTP expired. Please login again." });
     }
 
-    const isOtpMatch = await bcrypt.compare(otp, user.loginOtpHash);
+    const cleanOtp = String(otp || "").replace(/\D/g, "");
+    const isOtpMatch = await bcrypt.compare(cleanOtp, user.loginOtpHash);
     if (!isOtpMatch) {
       return res
         .status(400)
@@ -458,7 +460,8 @@ const changePassword = async (req, res) => {
         .json({ message: "OTP expired. Please request a new one." });
     }
 
-    const isOtpMatch = await bcrypt.compare(otp, user.resetPasswordOtpHash);
+    const cleanOtp = String(otp || "").replace(/\D/g, "");
+    const isOtpMatch = await bcrypt.compare(cleanOtp, user.resetPasswordOtpHash);
     if (!isOtpMatch) {
       return res
         .status(400)

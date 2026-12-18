@@ -16,31 +16,49 @@ const notifyUser = async (email, subject, bodyHtml, attachments = []) => {
           .map((para) => `<p style="margin: 0 0 12px; line-height: 1.6;">${para.trim().replace(/\r?\n/g, "<br/>")}</p>`)
           .join("");
 
-    // Always use the Edutechex template wrapper
+    // Always use the responsive Edutechex template wrapper (mobile-friendly & dark-mode legible)
     const htmlContent = `
-      <div style="background-color: #f3f4f6; padding: 20px 10px;">
-        <div style="font-family: 'Inter', Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);">
-          
-          <div style="text-align: center; padding: 25px 20px 15px; background-color: #ffffff;">
-            <img src="${logoUrl}" alt="Edutechex Logo" width="170" style="width: 170px; max-width: 100%; height: auto; display: inline-block; border: 0; outline: none; text-decoration: none;" />
-          </div>
-
-          <!-- Gradient Line -->
-          <div style="height: 4px; background: linear-gradient(90deg, #f97316, #d946ef);"></div>
-
-          <!-- Body -->
-          <div style="padding: 25px 20px; color: #333;">
-            ${processedBody}
-          </div>
-
-          <!-- Footer -->
-          <footer style="text-align: center; padding: 20px; background-color: #ffffff; color: #9ca3af; font-size: 12px; border-top: 1px solid #f3f4f6;">
-            <p style="margin: 0 0 10px; font-size: 14px; color: #6b7280;">Need help? Reach us at <a href="mailto:edutechex@gmail.com" style="color: #d946ef; text-decoration: none; font-weight: 600;">edutechex@gmail.com</a></p>
-            <p style="margin: 0 0 10px; font-weight: 500; letter-spacing: 2px;">EXPLORE &nbsp;&middot;&nbsp; LEARN &nbsp;&middot;&nbsp; GROW</p>
-            <p style="margin: 0;">&copy; ${new Date().getFullYear()} Edutechex. All rights reserved.</p>
-          </footer>
-        </div>
-      </div>
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light" />
+      </head>
+      <body style="margin: 0; padding: 0; background-color: #f3f4f6; -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f3f4f6; width: 100%; border-collapse: collapse;">
+          <tr>
+            <td align="center" style="padding: 12px 6px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border-collapse: collapse; font-family: 'Inter', Arial, sans-serif;">
+                <tr>
+                  <td align="center" style="padding: 20px 14px 14px; background-color: #ffffff; border-top-left-radius: 16px; border-top-right-radius: 16px;">
+                    <img src="${logoUrl}" alt="Edutechex Logo" width="150" style="width: 150px; max-width: 100%; height: auto; display: block; margin: 0 auto; border: 0; outline: none; text-decoration: none;" />
+                  </td>
+                </tr>
+                <!-- Gradient Line -->
+                <tr>
+                  <td style="height: 4px; line-height: 4px; font-size: 0; background-color: #f97316; background: linear-gradient(90deg, #f97316, #d946ef);">&nbsp;</td>
+                </tr>
+                <!-- Body -->
+                <tr>
+                  <td style="padding: 18px 10px; color: #333333; word-break: break-word;">
+                    ${processedBody}
+                  </td>
+                </tr>
+                <!-- Footer -->
+                <tr>
+                  <td align="center" style="padding: 18px 12px; background-color: #ffffff; color: #6b7280; font-size: 12px; border-top: 1px solid #f3f4f6; border-bottom-left-radius: 16px; border-bottom-right-radius: 16px;">
+                    <p style="margin: 0 0 10px; font-size: 13px; color: #6b7280;">Need help? Reach us at <a href="mailto:edutechex@gmail.com" style="color: #d946ef; text-decoration: none; font-weight: 600;">edutechex@gmail.com</a></p>
+                    <p style="margin: 0 0 10px; font-weight: 500; letter-spacing: 1.5px; color: #6b7280;">EXPLORE &nbsp;&middot;&nbsp; LEARN &nbsp;&middot;&nbsp; GROW</p>
+                    <p style="margin: 0; color: #9ca3af;">&copy; ${new Date().getFullYear()} Edutechex. All rights reserved.</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
     `;
 
     // Only forward caller-specified attachments (do not attach logo as file attachment)
