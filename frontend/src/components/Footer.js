@@ -218,42 +218,62 @@ export default function Footer() {
         </div>
 
         {/* Social Media Links */}
-        <div className="flex justify-center mt-8 space-x-4">
+        <div className="flex justify-center items-center mt-8 space-x-4">
           <a
-            href="https://www.facebook.com/edutechex"
+            href="https://www.facebook.com/edutechexlearning/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-gray-600 hover:text-gray-800 transition duration-300"
+            className="text-gray-600 hover:text-gray-800 hover:opacity-80 transition duration-300"
             aria-label="Edutechex on Facebook (opens in a new tab)"
           >
             <img src={FacebookIcon} alt="Facebook — Edutechex" width={24} height={24} />
           </a>
           <a
-            href="https://twitter.com/edutechex"
+            href="https://x.com/EduTechEx1"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-gray-600 hover:text-gray-800 transition duration-300"
+            className="text-gray-600 hover:text-gray-800 hover:opacity-80 transition duration-300"
             aria-label="Edutechex on X (Twitter) (opens in a new tab)"
           >
             <img src={TwitterIcon} alt="X (Twitter) — Edutechex" width={24} height={24} />
           </a>
           <a
-            href="https://www.youtube.com/edutechex"
+            href="https://www.youtube.com/channel/UCoygtJAtV4Kk5ahlK9VZ_Sw"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-gray-600 hover:text-gray-800 transition duration-300"
+            className="text-gray-600 hover:text-gray-800 hover:opacity-80 transition duration-300"
             aria-label="Edutechex on YouTube (opens in a new tab)"
           >
             <img src={FeedIcon} alt="YouTube — Edutechex" width={24} height={24} />
           </a>
           <a
-            href="https://www.linkedin.com/company/edutechex"
+            href="https://www.linkedin.com/company/edutechex-global/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-gray-600 hover:text-gray-800 transition duration-300"
+            className="text-gray-600 hover:text-gray-800 hover:opacity-80 transition duration-300"
             aria-label="Edutechex on LinkedIn (opens in a new tab)"
           >
             <img src={LinkedinIcon} alt="LinkedIn — Edutechex" width={24} height={24} />
+          </a>
+          <a
+            href="https://www.instagram.com/edutechexglobal/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#334155] hover:text-gray-800 hover:opacity-80 transition duration-300 inline-flex items-center justify-center"
+            aria-label="Edutechex on Instagram (opens in a new tab)"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="currentColor" strokeWidth="2.2" />
+              <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="2.2" />
+              <circle cx="17.5" cy="6.5" r="1.3" fill="currentColor" />
+            </svg>
           </a>
         </div>
 

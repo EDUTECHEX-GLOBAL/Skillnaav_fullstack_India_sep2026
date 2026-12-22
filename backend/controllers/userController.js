@@ -736,8 +736,9 @@ const sendSignupVerificationCode = asyncHandler(async (req, res) => {
 // Verify the signup OTP
 const verifySignupOTP = asyncHandler(async (req, res) => {
   const { email, otp, password, name } = req.body;
+  const cleanOtp = String(otp ?? "").replace(/\D/g, "");
   const record = await EmailVerification.findOne({ email });
-  if (!record || record.otp !== otp || Date.now() > record.otpExpiration) {
+  if (!record || !cleanOtp || record.otp !== cleanOtp || Date.now() > record.otpExpiration) {
     res.status(400);
     throw new Error("Invalid or expired verification code.");
   }
@@ -886,16 +887,17 @@ const getUserById = asyncHandler(async (req, res) => {
 
 const verifyOTPOnly = asyncHandler(async (req, res) => {
   const { email, otp } = req.body;
+  const cleanOtp = String(otp ?? "").replace(/\D/g, "");
 
   // 1) Check EmailVerification (used for Age Gate / Signup)
   const record = await EmailVerification.findOne({ email });
-  if (record && record.otp === otp && Date.now() <= record.otpExpiration) {
+  if (record && cleanOtp && record.otp === cleanOtp && Date.now() <= record.otpExpiration) {
     return res.status(200).json({ success: true, message: "OTP verified successfully." });
   }
 
   // 2) Check Userwebapp (used for Password Reset)
   const user = await Userwebapp.findOne({ email });
-  if (user && user.otp === otp && user.otpExpiration > Date.now()) {
+  if (user && cleanOtp && user.otp === cleanOtp && user.otpExpiration > Date.now()) {
     return res.status(200).json({ success: true, message: "OTP verified successfully." });
   }
 

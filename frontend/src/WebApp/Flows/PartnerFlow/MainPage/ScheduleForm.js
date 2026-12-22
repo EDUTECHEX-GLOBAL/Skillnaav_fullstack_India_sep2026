@@ -23,6 +23,10 @@ import {
   formatCalendarDate,
   parseCalendarDateNoon,
 } from "../../../../utils/dateUtils";
+import {
+  getMockInterviewErrorMessage,
+  isExpectedFeatureNotice,
+} from "../../../../utils/mockInterviewErrors";
 import "react-datepicker/dist/react-datepicker.css";
 
 const isPastDate = (dateString) => {
@@ -576,6 +580,7 @@ const ScheduleForm = ({
   const [loading, setLoading] = useState(false);
   const [excelData, setExcelData] = useState({});
   const [mockInterviews, setMockInterviews] = useState([]);
+  const [mockInterviewNotice, setMockInterviewNotice] = useState("");
   const initialMockDatesRef = useRef({});
   const todayRef = useRef(null);
   const previewScrollRef = useRef(null);
@@ -768,8 +773,12 @@ const ScheduleForm = ({
           });
           initialMockDatesRef.current = dateMap;
           setMockInterviews(loadedMocks);
+          setMockInterviewNotice("");
         } catch (e) {
-          console.error("Failed to load mock interviews", e);
+          if (!isExpectedFeatureNotice(e)) {
+            console.error("Failed to load mock interviews", e);
+          }
+          setMockInterviewNotice(getMockInterviewErrorMessage(e, "load"));
         }
 
         // ✅ Always go straight to preview if schedule exists
@@ -1381,23 +1390,34 @@ const ScheduleForm = ({
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
 
-      try {
-        await axios.post('/api/mock-interviews', {
-          internshipId,
-          scheduleId: resp.data.scheduleId || null,
-          partnerId: localStorage.getItem('partnerId'),
-          mockInterviews
-        }, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-        });
-      } catch (miErr) {
-        console.error("Failed to save mock interviews", miErr);
+      const shouldSyncMocks =
+        mockInterviews.length > 0 || Object.keys(initialMockDatesRef.current).length > 0;
+      if (shouldSyncMocks) {
+        try {
+          await axios.post('/api/mock-interviews', {
+            internshipId,
+            scheduleId: resp.data.scheduleId || null,
+            partnerId: localStorage.getItem('partnerId'),
+            mockInterviews
+          }, {
+            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+          });
+          setMockInterviewNotice("");
+        } catch (miErr) {
+          if (!isExpectedFeatureNotice(miErr)) {
+            console.error("Failed to save mock interviews", miErr);
+          }
+          const msg = getMockInterviewErrorMessage(miErr, "update");
+          setMockInterviewNotice(msg);
+          setError(msg);
+          return;
+        }
       }
 
       setIsPersisted(true); // <— ADD THIS
       onClose();
     } catch (err) {
-      setError(err.response?.data?.error || 'Save failed');
+      setError(getMockInterviewErrorMessage(err, "update"));
     } finally {
       setLoading(false);
     }
@@ -2219,6 +2239,14 @@ const ScheduleForm = ({
                 <h4 className="text-lg font-semibold text-indigo-900 mb-4 flex items-center">
                    🎯 Scheduled Mock Interviews
                 </h4>
+                {mockInterviewNotice && (
+                  <div
+                    role="alert"
+                    className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+                  >
+                    {mockInterviewNotice}
+                  </div>
+                )}
                 {mockInterviews.length === 0 ? (
                    <p className="text-sm text-indigo-700">No mock interviews scheduled for this duration.</p>
                 ) : (

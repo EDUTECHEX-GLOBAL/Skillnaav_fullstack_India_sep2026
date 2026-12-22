@@ -1112,8 +1112,8 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       : "?"}
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900 text-xs sm:text-sm break-words">
                         {selectedSubmission?.studentName || "Select a student to inspect"}
                       </span>
                       {selectedSubmission?.isOnlineNow ? (
@@ -1139,7 +1139,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    <div className="text-[11px] text-slate-500 break-all sm:break-normal mt-0.5">
                       <span>{selectedSubmission?.studentEmail || `Browse all ${submissions.length} students`}</span>
                     </div>
                   </div>
@@ -1384,22 +1384,22 @@ const getToolRubric = (toolMeta, existingRubric) => {
               <button
                 type="button"
                 onClick={() => setIsRubricAccordionOpen((v) => !v)}
-                className="flex items-center justify-between w-full h-full text-left group transition cursor-pointer border-none bg-transparent p-0"
+                className="flex flex-wrap items-center justify-between gap-2 w-full h-full text-left group transition cursor-pointer border-none bg-transparent p-0"
                 title={isRubricAccordionOpen ? "Click to collapse rubric" : "Click to drop down rubric"}
               >
-                <div className="flex flex-col justify-between h-[44px] min-w-0 flex-1 pr-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-indigo-600 transition leading-none truncate">
+                <div className="flex flex-col justify-center gap-1 min-h-[44px] min-w-[140px] flex-1 pr-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-indigo-600 transition leading-tight">
                     Rubric Evaluation
                   </span>
-                  <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-950 transition truncate">
+                  <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-950 transition leading-snug break-words">
                     Tool-specific benchmarks
                   </span>
                 </div>
 
-                {/* Clean indicator with total score & chevron - No bulky select dropdown here */}
+                {/* Clean indicator with total score & chevron - Never squeezes text */}
                 <div className="shrink-0 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-2xs group-hover:border-indigo-300 transition">
                   <Award className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                  <span className="text-xs font-bold text-slate-800">
+                  <span className="text-xs font-bold text-slate-800 whitespace-nowrap">
                     {totalScore} pts
                   </span>
                   {isRubricAccordionOpen ? (
@@ -1470,25 +1470,36 @@ const getToolRubric = (toolMeta, existingRubric) => {
 
                 {/* Rubric Evaluation Detailed Breakdown */}
                 <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition-all">
-                  <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50 rounded-t-2xl flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1 basis-[170px]">
-                      <div className="flex items-center gap-2">
-                        <Award className="h-4 w-4 text-emerald-600 shrink-0" />
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                          Rubric Evaluation
-                        </h4>
+                  <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50 rounded-t-2xl flex flex-col gap-2.5">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <Award className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                            Rubric Evaluation
+                          </h4>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug break-words">
+                          Tool-specific grading benchmarks
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5 break-words">
-                        Tool-specific grading benchmarks
-                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsRubricAccordionOpen(false)}
+                        className="shrink-0 p-1 rounded-md text-xs font-semibold text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition"
+                        title="Collapse rubric details"
+                      >
+                        ✕
+                      </button>
                     </div>
 
-                    {/* Overall Score Dropdown inside details panel */}
-                    <div className="shrink-0 ml-auto flex items-center gap-2 relative max-w-full" ref={scoreDropdownRef}>
+                    {/* Overall Score Dropdown inside details panel — sits on its own clean row so it never overlaps title/subtitle */}
+                    <div className="flex items-center justify-between gap-2 relative w-full" ref={scoreDropdownRef}>
                       <button
                         type="button"
                         onClick={() => setIsScoreDropdownOpen((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold whitespace-nowrap shadow-2xs transition cursor-pointer ${
+                        className={`inline-flex items-center justify-between gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold whitespace-nowrap shadow-2xs transition cursor-pointer max-w-full ${
                           totalScore >= 90
                             ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:border-emerald-400"
                             : totalScore >= 70
@@ -1499,7 +1510,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                         }`}
                         title="Quick select overall grade score"
                       >
-                        <span>
+                        <span className="truncate">
                           {isCustom ? `${totalScore} / 100 pts (Custom)` : `${totalScore} / 100 pts`}
                         </span>
                         <ChevronDown
@@ -1510,7 +1521,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       </button>
 
                       {isScoreDropdownOpen && (
-                        <div className="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-slate-200 bg-white shadow-xl py-1 max-h-56 overflow-y-auto">
+                        <div className="absolute left-0 top-full mt-1.5 z-50 w-52 max-w-full rounded-xl border border-slate-200 bg-white shadow-xl py-1 max-h-56 overflow-y-auto">
                           {isCustom && (
                             <button
                               type="button"
@@ -1555,15 +1566,6 @@ const getToolRubric = (toolMeta, existingRubric) => {
                           })}
                         </div>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => setIsRubricAccordionOpen(false)}
-                        className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition"
-                        title="Collapse rubric details"
-                      >
-                        ✕
-                      </button>
                     </div>
                   </div>
 
@@ -1579,19 +1581,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
                             key={r.criterion}
                             className="rounded-xl border border-slate-200/80 bg-white p-3 hover:border-slate-300 transition shadow-2xs min-w-0 overflow-hidden"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="min-w-0 flex-1 basis-[200px]">
-                                <h5 className="text-xs font-bold text-slate-800 leading-snug break-words">
-                                  {r.criterion}
-                                </h5>
-                                {r.description && (
-                                  <p className="text-[11px] text-slate-500 leading-normal mt-0.5 break-words">
-                                    {r.description}
-                                  </p>
-                                )}
-                              </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h5 className="text-xs font-bold text-slate-800 leading-snug break-words min-w-0 flex-1 basis-[150px]">
+                                {r.criterion}
+                              </h5>
 
-                              {/* Clean Stepper & Direct Score Input (Never crushes description text) */}
+                              {/* Clean Stepper & Direct Score Input — sits in header row so it never crushes or overlaps description text */}
                               <div className="shrink-0 ml-auto flex items-center rounded-xl border border-slate-300 bg-slate-50/70 p-0.5 shadow-2xs hover:border-indigo-400 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100 transition">
                                 <button
                                   type="button"
@@ -1655,6 +1650,12 @@ const getToolRubric = (toolMeta, existingRubric) => {
                                 </button>
                               </div>
                             </div>
+
+                            {r.description && (
+                              <p className="text-[11px] text-slate-500 leading-relaxed mt-1.5 break-words">
+                                {r.description}
+                              </p>
+                            )}
                           </div>
                         );
                       })}
@@ -2554,7 +2555,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                 />
               </div>
 
-              <div ref={difficultyRef} className="relative">
+              <div ref={difficultyRef} className="relative min-w-0">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Difficulty</label>
                 <button
                   type="button"
@@ -2815,15 +2816,15 @@ const getToolRubric = (toolMeta, existingRubric) => {
                   <div className="text-xs font-bold text-indigo-950">
                     Which Applicants Receive Tool ({form.internshipTitle || "Selected Internship"})
                   </div>
-                  <div ref={targetAudienceRef} className="relative">
+                  <div ref={targetAudienceRef} className="relative w-full sm:w-auto min-w-[230px]">
                     <button
                       type="button"
                       aria-haspopup="listbox"
                       aria-expanded={targetAudienceMenuOpen}
                       onClick={() => setTargetAudienceMenuOpen((prev) => !prev)}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-800 shadow-2xs hover:border-indigo-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-800 shadow-2xs hover:border-indigo-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                     >
-                      <span>
+                      <span className="truncate">
                         {form.targetAudience === "shortlisted-accepted"
                           ? "Shortlisted / Accepted Only"
                           : form.targetAudience === "specific-students"
@@ -2831,7 +2832,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                           : "All Applicants (Applied + Accepted)"}
                       </span>
                       <ChevronDown
-                        className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                        className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${
                           targetAudienceMenuOpen ? "rotate-180" : ""
                         }`}
                       />
@@ -2841,7 +2842,7 @@ const getToolRubric = (toolMeta, existingRubric) => {
                       <div
                         role="listbox"
                         aria-label="Target Audience"
-                        className="absolute right-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                        className="absolute left-0 right-0 top-full z-50 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
                       >
                         {[
                           { key: "all-applicants", label: "All Applicants (Applied + Accepted)" },

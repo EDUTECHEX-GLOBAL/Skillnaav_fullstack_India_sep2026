@@ -67,7 +67,7 @@ const AdminMainPageContent = () => {
         </button>
 
         {/* Main Content */}
-        <main className="flex-1 overflow-y-auto bg-[#f7f9fc]">
+        <main className="flex-1 overflow-y-auto bg-[#f7f9fc] relative z-10">
           <BodyContent />
         </main>
       </div>

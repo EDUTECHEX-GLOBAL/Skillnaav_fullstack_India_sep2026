@@ -32,6 +32,18 @@ import { validateEmail, validateName } from "../../../../utils/validators";
 const SESSION_KEY_STEP     = "reg_step";
 const SESSION_KEY_FORMDATA = "reg_formdata";
 
+const sanitizeOtp = (value) => String(value ?? "").replace(/\D/g, "").slice(0, 6);
+
+const handleOtpPasteValue = (e, setter, fallbackSetter) => {
+  e.preventDefault();
+  const pasted = e.clipboardData?.getData("text") || "";
+  const cleaned = sanitizeOtp(pasted);
+  if (cleaned) {
+    setter(cleaned);
+    if (typeof fallbackSetter === "function") fallbackSetter("");
+  }
+};
+
 const clearRegistrationSession = () => {
   sessionStorage.removeItem(SESSION_KEY_STEP);
   sessionStorage.removeItem(SESSION_KEY_FORMDATA);
@@ -503,9 +515,17 @@ const UnifiedUserRegistration = () => {
 
   const handleVerifyOTP = async () => {
     if (verifyingOtp) return;
-    if (!otp) {
+    const cleanOtp = sanitizeOtp(otp);
+    if (!cleanOtp) {
       setErrorMessage("Please enter the OTP.");
       return;
+    }
+    if (cleanOtp.length !== 6) {
+      setErrorMessage("Please enter a valid 6-digit OTP.");
+      return;
+    }
+    if (cleanOtp !== otp) {
+      setOtp(cleanOtp);
     }
 
     setVerifyingOtp(true);
@@ -513,7 +533,7 @@ const UnifiedUserRegistration = () => {
     try {
       const verifyRes = await axios.post("/api/users/verify-code", {
         email: formData.email,
-        otp,
+        otp: cleanOtp,
         password: formData.password,
         // ✅ FIX: send name so the user record is created with a name immediately
         name: formData.name,
@@ -869,10 +889,10 @@ const UnifiedUserRegistration = () => {
           <h1 className="text-2xl font-semibold mb-6 text-center">Create an account</h1>
           {/* Account Form */}
           <div className="mb-4">
-            <input type="text" name="name" placeholder="Full Name" value={formData.name} onChange={handleChange} maxLength={50} className="w-full p-3 border border-gray-300 rounded-lg" />
+            <input type="text" name="name" placeholder="Full Name" value={formData.name} onChange={handleChange} maxLength={50} disabled={sendingOtp} className="w-full p-3 border border-gray-300 rounded-lg disabled:bg-gray-50 disabled:cursor-not-allowed" />
           </div>
           <div className="mb-4">
-            <input type="email" name="email" placeholder="Gmail Address" value={formData.email} onChange={handleChange} className="w-full p-3 border border-gray-300 rounded-lg" />
+            <input type="email" name="email" placeholder="Gmail Address" value={formData.email} onChange={handleChange} disabled={sendingOtp} className="w-full p-3 border border-gray-300 rounded-lg disabled:bg-gray-50 disabled:cursor-not-allowed" />
           </div>
           <div className="mb-4 relative flex items-center">
             <input
@@ -881,7 +901,8 @@ const UnifiedUserRegistration = () => {
               placeholder="Password"
               value={formData.password}
               onChange={handleChange}
-              className="w-full !mt-0 p-3 pr-11 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400"
+              disabled={sendingOtp}
+              className="w-full !mt-0 p-3 pr-11 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400 disabled:bg-gray-50 disabled:cursor-not-allowed"
             />
             <button
               type="button"
@@ -903,7 +924,8 @@ const UnifiedUserRegistration = () => {
               placeholder="Confirm Password"
               value={formData.confirmPassword}
               onChange={handleChange}
-              className="w-full !mt-0 p-3 pr-11 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400"
+              disabled={sendingOtp}
+              className="w-full !mt-0 p-3 pr-11 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400 disabled:bg-gray-50 disabled:cursor-not-allowed"
             />
             <button
               type="button"
@@ -922,7 +944,8 @@ const UnifiedUserRegistration = () => {
             type="button"
             onClick={handleStep1Submit}
             disabled={sendingOtp}
-            className="w-full bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 mb-4 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
+            aria-busy={sendingOtp}
+            className="w-full bg-purple-500 text-white p-3 rounded-lg hover:bg-purple-600 mb-4 flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed transition-opacity"
           >
             {sendingOtp ? (
               <>
@@ -947,18 +970,24 @@ const UnifiedUserRegistration = () => {
           </label>
           <input
             type="text"
-            maxLength={6}
+            inputMode="numeric"
+            autoComplete="one-time-code"
             value={otp}
-            onChange={(e) => setOtp(e.target.value)}
+            onChange={(e) => {
+              setOtp(sanitizeOtp(e.target.value));
+              if (errorMessage) setErrorMessage("");
+            }}
+            onPaste={(e) => handleOtpPasteValue(e, setOtp, setErrorMessage)}
             disabled={verifyingOtp}
-            className="w-full mb-4 p-3 border border-gray-300 rounded-lg disabled:bg-gray-50 disabled:cursor-not-allowed"
-            placeholder="Enter OTP"
+            className="w-full mb-4 p-3 border border-gray-300 rounded-lg tracking-widest disabled:bg-gray-50 disabled:cursor-not-allowed"
+            placeholder="Enter 6-digit OTP"
           />
           <button
             type="button"
             onClick={handleVerifyOTP}
             disabled={verifyingOtp}
-            className="w-full bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 mb-4 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity"
+            aria-busy={verifyingOtp}
+            className="w-full bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 mb-4 flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed transition-opacity"
           >
             {verifyingOtp ? (
               <>
@@ -974,13 +1003,26 @@ const UnifiedUserRegistration = () => {
               type="button"
               onClick={handleResendOTP}
               disabled={!canResend || resending || verifyingOtp}
-              className={`text-sm font-medium ${canResend && !verifyingOtp ? "text-blue-500 hover:underline" : "text-gray-400 cursor-not-allowed"}`}
+              className={`text-sm font-medium inline-flex items-center gap-1.5 ${canResend && !verifyingOtp ? "text-blue-500 hover:underline" : "text-gray-400 cursor-not-allowed"}`}
             >
-              {resending ? "Resending..." : canResend ? "Resend OTP" : `Resend in ${resendTimer}s`}
+              {resending ? (
+                <>
+                  <span className="w-3.5 h-3.5 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
+                  <span>Resending...</span>
+                </>
+              ) : canResend ? (
+                "Resend OTP"
+              ) : (
+                `Resend in ${resendTimer}s`
+              )}
             </button>
             <button
               type="button"
-              onClick={() => setCurrentStep(1)}
+              onClick={() => {
+                setOtp("");
+                setErrorMessage("");
+                setCurrentStep(1);
+              }}
               disabled={verifyingOtp}
               className="text-sm text-gray-600 hover:text-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
             >

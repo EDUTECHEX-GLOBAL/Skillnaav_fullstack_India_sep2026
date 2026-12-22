@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { FaChevronLeft, FaChevronRight, FaRegCalendarAlt, FaTimes } from "react-icons/fa";
 
 const DAYS_OF_WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -30,7 +31,7 @@ const AdminDatePicker = ({
   includeTime = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [openUpward, setOpenUpward] = useState(false);
+  const [popupStyle, setPopupStyle] = useState(null);
   const containerRef = useRef(null);
   const popupRef = useRef(null);
 
@@ -74,46 +75,90 @@ const AdminDatePicker = ({
     }
   }, [selectedDate]);
 
-  // Auto-flip upward if insufficient space below, and keep popup visible inside scroll containers
-  useEffect(() => {
-    if (!isOpen) return undefined;
-
+  // Compute fixed viewport coordinates so popup matches top box width cleanly without clipping inside modals
+  const updatePopupPosition = useCallback(() => {
     const containerEl = containerRef.current;
-    if (containerEl) {
-      const rect = containerEl.getBoundingClientRect();
-      const estimatedHeight = includeTime ? 360 : 310;
+    if (!containerEl) return;
 
-      let scrollParent = containerEl.parentElement;
-      while (scrollParent && scrollParent !== document.body) {
-        const style = window.getComputedStyle(scrollParent);
-        if (/(auto|scroll)/.test(style.overflowY)) break;
-        scrollParent = scrollParent.parentElement;
-      }
+    const rect = containerEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+    const estimatedHeight = includeTime ? 345 : 295;
 
-      const boundsTop =
-        scrollParent && scrollParent !== document.body
-          ? Math.max(0, scrollParent.getBoundingClientRect().top)
-          : 0;
-      const boundsBottom =
-        scrollParent && scrollParent !== document.body
-          ? Math.min(window.innerHeight, scrollParent.getBoundingClientRect().bottom)
-          : window.innerHeight;
-
-      const spaceBelow = boundsBottom - rect.bottom;
-      const spaceAbove = rect.top - boundsTop;
-      setOpenUpward(spaceBelow < estimatedHeight && spaceAbove > spaceBelow);
+    let targetWidth = rect.width;
+    if (popupAlign === "right" || popupAlign === "left") {
+      targetWidth = Math.min(260, vw - margin * 2);
+    } else if (popupAlign === "match") {
+      targetWidth = Math.min(rect.width, vw - margin * 2);
+    } else {
+      targetWidth = Math.min(Math.max(rect.width, 230), vw - margin * 2);
     }
 
-    const rafId = requestAnimationFrame(() => {
-      popupRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [isOpen, includeTime]);
+    let left = rect.left;
+    if (popupAlign === "right") {
+      left = rect.right - targetWidth;
+    }
+    left = Math.max(margin, Math.min(left, vw - targetWidth - margin));
 
-  // Close dropdown when clicking outside
+    const spaceBelow = vh - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const placeAbove = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+
+    if (placeAbove) {
+      const maxHeight = Math.max(180, Math.min(420, spaceAbove));
+      setPopupStyle({
+        position: "fixed",
+        left: `${Math.round(left)}px`,
+        width: `${Math.round(targetWidth)}px`,
+        bottom: `${Math.round(vh - rect.top + 6)}px`,
+        maxHeight: `${Math.round(maxHeight)}px`,
+        zIndex: 9999,
+      });
+    } else {
+      const maxHeight = Math.max(180, Math.min(420, spaceBelow));
+      setPopupStyle({
+        position: "fixed",
+        left: `${Math.round(left)}px`,
+        width: `${Math.round(targetWidth)}px`,
+        top: `${Math.round(rect.bottom + 6)}px`,
+        maxHeight: `${Math.round(maxHeight)}px`,
+        zIndex: 9999,
+      });
+    }
+  }, [includeTime, popupAlign]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPopupStyle(null);
+      return undefined;
+    }
+
+    updatePopupPosition();
+
+    const handleReposition = (e) => {
+      if (e?.type === "scroll" && popupRef.current && popupRef.current.contains(e.target)) {
+        return;
+      }
+      updatePopupPosition();
+    };
+
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
+    return () => {
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
+    };
+  }, [isOpen, updatePopupPosition]);
+
+  // Close dropdown when clicking outside trigger or portal popup
   useEffect(() => {
     const handleOutsideClick = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+      const clickedInsideTrigger =
+        containerRef.current && containerRef.current.contains(e.target);
+      const clickedInsidePopup =
+        popupRef.current && popupRef.current.contains(e.target);
+      if (!clickedInsideTrigger && !clickedInsidePopup) {
         setIsOpen(false);
       }
     };
@@ -302,150 +347,145 @@ const AdminDatePicker = ({
         </div>
       </button>
 
-      {/* Custom Down Box */}
-      {isOpen && (
-        <div
-          ref={popupRef}
-          className={`absolute ${
-            openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
-          } bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden p-2.5 sm:p-3 font-poppins animate-in fade-in zoom-in-95 duration-100 box-border ${
-            popupAlign === "right"
-              ? "right-0 w-[260px] max-w-[calc(100vw-2rem)]"
-              : popupAlign === "left"
-              ? "left-0 w-[260px] max-w-[calc(100vw-2rem)]"
-              : popupAlign === "match"
-              ? "left-0 right-0 w-full max-w-full"
-              : "left-0 right-0 w-full min-w-[230px] max-w-[calc(100vw-2rem)]"
-          }`}
-        >
-          {/* Calendar Header: Month & Year with Navigation Arrows */}
-          <div className="flex items-center justify-between mb-2.5 px-1">
-            <span className="text-xs font-bold text-slate-800">
-              {MONTH_NAMES[currentMonth]}, {currentYear}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={prevMonth}
-                className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer"
-                title="Previous month"
-              >
-                <FaChevronLeft size={10} />
-              </button>
-              <button
-                type="button"
-                onClick={nextMonth}
-                className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer"
-                title="Next month"
-              >
-                <FaChevronRight size={10} />
-              </button>
-            </div>
-          </div>
-
-          {/* Days of Week Header */}
-          <div className="grid grid-cols-7 text-center mb-1">
-            {DAYS_OF_WEEK.map((day) => (
-              <span key={day} className="text-[11px] font-bold text-slate-500 py-1">
-                {day}
+      {/* Custom Down Box (rendered in portal with exact bounded viewport coordinates) */}
+      {isOpen &&
+        popupStyle &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popupRef}
+            style={popupStyle}
+            className="bg-white border border-slate-200 rounded-xl shadow-2xl overflow-y-auto overflow-x-hidden p-2.5 sm:p-3 font-poppins animate-in fade-in zoom-in-95 duration-100 box-border"
+          >
+            {/* Calendar Header: Month & Year with Navigation Arrows */}
+            <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
+              <span className="text-xs font-bold text-slate-800 truncate min-w-0">
+                {MONTH_NAMES[currentMonth]}, {currentYear}
               </span>
-            ))}
-          </div>
-
-          {/* Days Grid */}
-          <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center">
-            {calendarDays.map((d, index) => {
-              const selected = isSelected(d.year, d.month, d.day);
-              const today = isToday(d.year, d.month, d.day);
-
-              return (
+              <div className="flex items-center gap-1 shrink-0">
                 <button
-                  key={`${d.year}-${d.month}-${d.day}-${index}`}
                   type="button"
-                  onClick={(e) => handleSelectDay(d.year, d.month, d.day, e)}
-                  className={`h-7 w-full min-w-0 rounded-md text-xs transition-colors flex items-center justify-center cursor-pointer select-none ${
-                    selected
-                      ? "bg-blue-600 text-white font-bold shadow-xs"
-                      : today
-                      ? "border border-blue-500 font-bold text-blue-600 hover:bg-blue-50"
-                      : d.isCurrentMonth
-                      ? "text-slate-700 hover:bg-blue-50 hover:text-blue-600 font-medium"
-                      : "text-slate-300 hover:bg-slate-50 hover:text-slate-400 font-normal"
-                  }`}
+                  onClick={prevMonth}
+                  className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer"
+                  title="Previous month"
                 >
-                  {d.day}
+                  <FaChevronLeft size={10} />
                 </button>
-              );
-            })}
-          </div>
-
-          {/* Compact Inline Time Picker (for datetime fields without widening popup) */}
-          {includeTime && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-100 px-1">
-              <span className="text-[11px] font-semibold text-slate-600">Time</span>
-              <div className="flex items-center gap-1">
-                <select
-                  aria-label="Hour"
-                  value={selectedHour}
-                  onChange={(e) => handleTimeChange(e.target.value, selectedMinute)}
-                  className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                <button
+                  type="button"
+                  onClick={nextMonth}
+                  className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition cursor-pointer"
+                  title="Next month"
                 >
-                  {HOUR_OPTIONS.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs font-bold text-slate-500">:</span>
-                <select
-                  aria-label="Minute"
-                  value={selectedMinute}
-                  onChange={(e) => handleTimeChange(selectedHour, e.target.value)}
-                  className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
-                >
-                  {MINUTE_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  <FaChevronRight size={10} />
+                </button>
               </div>
             </div>
-          )}
 
-          {/* Bottom Footer Action Buttons: Clear, Today, and Done */}
-          <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-slate-100 px-1 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={handleClear}
-              className="text-blue-600 hover:text-blue-800 transition cursor-pointer"
-            >
-              Clear
-            </button>
-            <div className="flex items-center gap-3">
+            {/* Days of Week Header */}
+            <div className="grid grid-cols-7 text-center mb-1">
+              {DAYS_OF_WEEK.map((day) => (
+                <span key={day} className="text-[11px] font-bold text-slate-500 py-1">
+                  {day}
+                </span>
+              ))}
+            </div>
+
+            {/* Days Grid */}
+            <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center">
+              {calendarDays.map((d, index) => {
+                const selected = isSelected(d.year, d.month, d.day);
+                const today = isToday(d.year, d.month, d.day);
+
+                return (
+                  <button
+                    key={`${d.year}-${d.month}-${d.day}-${index}`}
+                    type="button"
+                    onClick={(e) => handleSelectDay(d.year, d.month, d.day, e)}
+                    className={`h-7 w-full min-w-0 rounded-md text-xs transition-colors flex items-center justify-center cursor-pointer select-none ${
+                      selected
+                        ? "bg-blue-600 text-white font-bold shadow-xs"
+                        : today
+                        ? "border border-blue-500 font-bold text-blue-600 hover:bg-blue-50"
+                        : d.isCurrentMonth
+                        ? "text-slate-700 hover:bg-blue-50 hover:text-blue-600 font-medium"
+                        : "text-slate-300 hover:bg-slate-50 hover:text-slate-400 font-normal"
+                    }`}
+                  >
+                    {d.day}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Compact Inline Time Picker (for datetime fields without widening popup) */}
+            {includeTime && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-100 px-1">
+                <span className="text-[11px] font-semibold text-slate-600">Time</span>
+                <div className="flex items-center gap-1">
+                  <select
+                    aria-label="Hour"
+                    value={selectedHour}
+                    onChange={(e) => handleTimeChange(e.target.value, selectedMinute)}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {HOUR_OPTIONS.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs font-bold text-slate-500">:</span>
+                  <select
+                    aria-label="Minute"
+                    value={selectedMinute}
+                    onChange={(e) => handleTimeChange(selectedHour, e.target.value)}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {MINUTE_OPTIONS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Bottom Footer Action Buttons: Clear, Today, and Done */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2.5 mt-2 border-t border-slate-100 px-1 text-xs font-semibold">
               <button
                 type="button"
-                onClick={handleToday}
+                onClick={handleClear}
                 className="text-blue-600 hover:text-blue-800 transition cursor-pointer"
               >
-                Today
+                Clear
               </button>
-              {includeTime && (
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsOpen(false);
-                  }}
-                  className="rounded-md bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700 transition cursor-pointer"
+                  onClick={handleToday}
+                  className="text-blue-600 hover:text-blue-800 transition cursor-pointer"
                 >
-                  Done
+                  Today
                 </button>
-              )}
+                {includeTime && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsOpen(false);
+                    }}
+                    className="rounded-md bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700 transition cursor-pointer"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

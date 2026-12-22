@@ -158,6 +158,10 @@ const adminHelpMessageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    deletedFor: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "adminwebapps" }],
+      default: [],
+    },
   },
   { timestamps: true }
 );

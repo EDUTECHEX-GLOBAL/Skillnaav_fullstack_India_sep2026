@@ -11,6 +11,10 @@ import {
     faDownload,
 } from "@fortawesome/free-solid-svg-icons";
 import { format, parseISO, isToday, isValid } from "date-fns";
+import {
+    getMockInterviewErrorMessage,
+    isExpectedFeatureNotice,
+} from "../../../../utils/mockInterviewErrors";
 
 const normalizeUrl = (url) => {
     if (!url) return "";
@@ -27,6 +31,7 @@ export default function InternshipScheduleViewer({
     const [schedule, setSchedule] = useState(null);
     const [error, setError] = useState(null);
     const [mockInterviews, setMockInterviews] = useState([]);
+    const [mockInterviewNotice, setMockInterviewNotice] = useState("");
 
     const [selectedLocation, setSelectedLocation] = useState(null);
     const [selectedSummary, setSelectedSummary] = useState(null);
@@ -193,18 +198,23 @@ export default function InternshipScheduleViewer({
                 });
                 
                 let miData = [];
+                let miNotice = "";
                 try {
                     const miRes = await axios.get(`/api/mock-interviews/internship/${internshipId}`, {
                         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
                     });
                     miData = miRes.data;
                 } catch (miErr) {
-                    console.error("Failed to fetch mock interviews", miErr);
+                    if (!isExpectedFeatureNotice(miErr)) {
+                        console.error("Failed to fetch mock interviews", miErr);
+                    }
+                    miNotice = getMockInterviewErrorMessage(miErr, "load");
                 }
 
                 if (!cancelled) {
                     setSchedule(res.data);
                     setMockInterviews(miData || []);
+                    setMockInterviewNotice(miNotice);
                 }
             } catch (err) {
                 console.error("Failed to fetch schedule:", err);
@@ -520,7 +530,15 @@ export default function InternshipScheduleViewer({
                             </tbody>
                         </table>
 
-                        {/* Mock Interviews Display */}
+                        {/* Mock Interviews Notice or Display */}
+                        {schedule && mockInterviewNotice && (
+                            <div
+                                role="alert"
+                                className="mt-6 mx-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700"
+                            >
+                                {mockInterviewNotice}
+                            </div>
+                        )}
                         {schedule && mockInterviews.length > 0 && (
                             <div className="mt-8 px-2">
                                 <h3 className="text-md font-semibold text-gray-800 mb-4 flex items-center border-b pb-2">

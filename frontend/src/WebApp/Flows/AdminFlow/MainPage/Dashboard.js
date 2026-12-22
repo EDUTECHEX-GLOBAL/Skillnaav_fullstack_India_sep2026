@@ -335,7 +335,30 @@ const DateRangeFilter = ({
   onApply,
 }) => {
   const [open, setOpen] = useState(false);
+  const filterContainerRef = useRef(null);
   const isCustom = preset === "custom";
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutsideClick = (e) => {
+      if (filterContainerRef.current && !filterContainerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick, true);
+    document.addEventListener("touchstart", handleOutsideClick, true);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick, true);
+      document.removeEventListener("touchstart", handleOutsideClick, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
 
   const activeLabel = isCustom
     ? customStart && customEnd
@@ -344,7 +367,7 @@ const DateRangeFilter = ({
     : (PRESETS.find((p) => p.key === preset)?.label ?? "Select Range");
 
   return (
-    <div className="relative w-full sm:w-64">
+    <div ref={filterContainerRef} className="relative w-full sm:w-64">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -360,12 +383,7 @@ const DateRangeFilter = ({
       </button>
 
       {open && (
-        <>
-          {/* Backdrop */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-
-          {/* Panel - exact top box width */}
-          <div className="absolute left-0 right-0 top-full mt-2 w-full bg-white rounded-2xl shadow-xl border border-gray-100 z-50 p-4 box-border">
+        <div className="absolute left-0 right-0 top-full mt-2 w-full bg-white rounded-2xl shadow-xl border border-gray-100 z-30 p-4 box-border">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
               Quick Ranges
             </p>
@@ -422,7 +440,6 @@ const DateRangeFilter = ({
               </button>
             </div>
           </div>
-        </>
       )}
     </div>
   );

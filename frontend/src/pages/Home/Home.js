@@ -1,19 +1,20 @@
 // src/pages/Home/Home.js
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Navbar from "../../components/Navbar";
 import { useSelector, useDispatch } from "react-redux";
 import { Skeleton } from "antd";
 import { Helmet } from "react-helmet";
 import axios from "../../api/axiosInstance";
 import { SetEdutechexData, HideLoading } from "../../redux/rootSlice";
+import lazyWithRetry from "../../utils/lazyWithRetry";
 
-const Discover = lazy(() => import("../../components/Discover"));
-const Vision = lazy(() => import("../../components/Vision"));
-const Features = lazy(() => import("../../components/Features"));
-const Pricing = lazy(() => import("../../components/Pricing"));
-const Faq = lazy(() => import("../../components/Faq"));
-const Contact = lazy(() => import("../../components/Contact"));
-const Footer = lazy(() => import("../../components/Footer"));
+const Discover = lazyWithRetry(() => import("../../components/Discover"));
+const Vision = lazyWithRetry(() => import("../../components/Vision"));
+const Features = lazyWithRetry(() => import("../../components/Features"));
+const Pricing = lazyWithRetry(() => import("../../components/Pricing"));
+const Faq = lazyWithRetry(() => import("../../components/Faq"));
+const Contact = lazyWithRetry(() => import("../../components/Contact"));
+const Footer = lazyWithRetry(() => import("../../components/Footer"));
 
 function Home() {
   const { edutechexData } = useSelector((state) => state.root);

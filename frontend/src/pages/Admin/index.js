@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, useMemo, Suspense, useRef } from "react";
+import React, { useEffect, useState, useMemo, Suspense, useRef } from "react";
 import {
   FaHome,
   FaEnvelope,
@@ -13,14 +13,15 @@ import {
   FaPaperPlane,
 } from "react-icons/fa";
 import EdutechLogo from "../../assets/Edutech-logo.png";
+import lazyWithRetry from "../../utils/lazyWithRetry";
 
 // Main Admin Management Views
-const AdminDashboardHome = lazy(() => import("./AdminDashboardHome"));
-const AdminContactSubmissions = lazy(() => import("./AdminContactSubmissions"));
-const AdminSubscribedEmails = lazy(() => import("./AdminSubscribedEmails"));
-const AdminVisitorsList = lazy(() => import("./AdminVisitorsList"));
-const AdminPayments = lazy(() => import("./AdminPayments"));
-const AdminNewsletter = lazy(() => import("./AdminNewsletter"));
+const AdminDashboardHome = lazyWithRetry(() => import("./AdminDashboardHome"));
+const AdminContactSubmissions = lazyWithRetry(() => import("./AdminContactSubmissions"));
+const AdminSubscribedEmails = lazyWithRetry(() => import("./AdminSubscribedEmails"));
+const AdminVisitorsList = lazyWithRetry(() => import("./AdminVisitorsList"));
+const AdminPayments = lazyWithRetry(() => import("./AdminPayments"));
+const AdminNewsletter = lazyWithRetry(() => import("./AdminNewsletter"));
 
 // Loader component for suspense fallback
 const Loader = () => (

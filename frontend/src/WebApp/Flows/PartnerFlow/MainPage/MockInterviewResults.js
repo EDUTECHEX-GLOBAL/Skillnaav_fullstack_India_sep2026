@@ -5,6 +5,7 @@ import "react-datepicker/dist/react-datepicker.css";
 import { toCalendarDateInput, parseCalendarDateNoon } from "../../../../utils/dateUtils";
 import {
   getMockInterviewErrorMessage,
+  isExpectedFeatureNotice,
   createUiError,
 } from "../../../../utils/mockInterviewErrors";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -434,6 +435,7 @@ const MockInterviewResults = () => {
   const [loading, setLoading] = useState(true);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [errorIsFeatureNotice, setErrorIsFeatureNotice] = useState(false);
 
   // Active filters and views
   const [activeMockId, setActiveMockId] = useState(null); // Which mock interview card is expanded to show student list
@@ -480,6 +482,7 @@ const MockInterviewResults = () => {
 
   const handleSelectInternship = (internshipId) => {
     setError(null);
+    setErrorIsFeatureNotice(false);
     setDetailsLoading(true);
     setMockInterviews([]);
     setSubmissions([]);
@@ -493,6 +496,7 @@ const MockInterviewResults = () => {
 
   const handleBackToInternships = () => {
     setError(null);
+    setErrorIsFeatureNotice(false);
     setDetailsLoading(false);
     setMockInterviews([]);
     setSubmissions([]);
@@ -541,8 +545,11 @@ const MockInterviewResults = () => {
         );
         setInternships(items);
       } catch (err) {
-        console.error("Failed to load internships:", err);
+        if (!isExpectedFeatureNotice(err)) {
+          console.error("Failed to load internships:", err);
+        }
         if (!cancelled) {
+          setErrorIsFeatureNotice(isExpectedFeatureNotice(err));
           setError(getMockInterviewErrorMessage(err, "load"));
         }
       } finally {
@@ -642,8 +649,11 @@ const MockInterviewResults = () => {
 
         setActiveMockId(null);
       } catch (err) {
-        console.error("Failed to load internship mock details:", err);
+        if (!isExpectedFeatureNotice(err)) {
+          console.error("Failed to load internship mock details:", err);
+        }
         if (!cancelled) {
+          setErrorIsFeatureNotice(isExpectedFeatureNotice(err));
           setError(getMockInterviewErrorMessage(err, "load"));
         }
       } finally {
@@ -705,7 +715,9 @@ const MockInterviewResults = () => {
       setMockInterviews(miList || []);
       setEditingSchedule(null);
     } catch (err) {
-      console.error("Failed to update mock interview schedule:", err);
+      if (!isExpectedFeatureNotice(err)) {
+        console.error("Failed to update mock interview schedule:", err);
+      }
       setEditFormError(getMockInterviewErrorMessage(err, "update"));
     } finally {
       setSavingEdit(false);
@@ -739,7 +751,9 @@ const MockInterviewResults = () => {
         setActiveMockId(safeList.length > 0 ? safeList[0]._id : null);
       }
     } catch (err) {
-      console.error("Failed to delete scheduled interview:", err);
+      if (!isExpectedFeatureNotice(err)) {
+        console.error("Failed to delete scheduled interview:", err);
+      }
       setDeleteError(getMockInterviewErrorMessage(err, "delete"));
     } finally {
       setDeletingSchedule(false);
@@ -805,7 +819,7 @@ const MockInterviewResults = () => {
         </div>
         <div>
           <h3 className="font-extrabold text-slate-800 text-base">
-            Dashboard Error
+            {errorIsFeatureNotice ? "Mock Interview Module Unavailable" : "Mock Interview Error"}
           </h3>
           <p className="text-xs text-slate-550 font-semibold leading-relaxed mt-1">
             {error}

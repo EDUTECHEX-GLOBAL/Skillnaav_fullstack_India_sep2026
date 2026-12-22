@@ -1,5 +1,7 @@
-import React, { lazy, Suspense, useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import lazyWithRetry from "./utils/lazyWithRetry";
+import ChunkErrorBoundary from "./components/ChunkErrorBoundary";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/600.css";
@@ -46,45 +48,45 @@ const VisitorTracker = () => {
 };
 
 // ---------- LAZY IMPORTS ----------
-const Home = lazy(() => import("./pages/Home/Home"));
-const Admin = lazy(() => import("./pages/Admin"));
-const Login = lazy(() => import("./pages/Admin/Login"));
-const PricingPage = lazy(() => import("./pages/PricingPage"));
-const FeaturesPage = lazy(() => import("./pages/FeaturesPage"));
-const FaqPage = lazy(() => import("./pages/FaqPage"));
-const ContactPage = lazy(() => import("./pages/ContactPage"));
-const VisionPage = lazy(() => import("./pages/VisionPage"));
-const VisaPage = lazy(() => import("./pages/VisaPage"));
-const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
-const TermsPage = lazy(() => import("./pages/TermsPage"));
-const VerifyCertificate = lazy(() => import("./WebApp/MainPage/VerifyCertificate"));
-const UserCreateAccount = lazy(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserCreateAccount"));
-const UserLogin = lazy(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserLogin"));
-const UserFlow = lazy(() => import("./WebApp/Flows/UserFlow/UserFlow"));
-const UserMainPage = lazy(() => import("./WebApp/Flows/UserFlow/MainPage/UserMainPage"));
-const UserSupportPage = lazy(() => import("./WebApp/Flows/UserFlow/MainPage/support/UserSupportPage"));
-const UserforgotPassword = lazy(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserforgotPassword"));
-const EdutechexAnalysis = lazy(() => import("./WebApp/Flows/UserFlow/MainPage/EdutechexAnalysis"));
-const PartnerFlow = lazy(() => import("./WebApp/Flows/PartnerFlow/PartnerFlow"));
-const PartnerCreateAccount = lazy(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerCreateAccount"));
-const PartnerLogin = lazy(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerLogin"));
-const PartnerProfilePicture = lazy(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/UserProfileBuilding/PartnerProfilePicture"));
-const PartnerMainPage = lazy(() => import("./WebApp/Flows/PartnerFlow/MainPage/PartnerMainPage"));
-const PartnerSupportPage = lazy(() => import("./WebApp/Flows/PartnerFlow/MainPage/PartnerSupportPage"));
-const PartnerforgotPassword = lazy(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerforgotPassword"));
-const AdminCreateAccount = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminCreateAccount"));
-const AdminLogin = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminLogin"));
-const AdminLoginOtp = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminLoginOtp"));
-const AdminForgotPassword = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminForgotPassword"));
-const AdminResetPassword = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminResetPassword"));
-const AdminProfileForm = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminProfileBuilding/AdminProfileForm"));
-const AdminProfilePicture = lazy(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminProfileBuilding/AdminProfilePicture"));
-const AdminMainPage = lazy(() => import("./WebApp/Flows/AdminFlow/MainPage/AdminMainPage"));
-const TryforFree = lazy(() => import("./WebApp/TryforFree"));
-const SchoolAdminFlow = lazy(() => import("./WebApp/Flows/SchoolAdminFlow/SchoolAdminFlow"));
-const SchoolAdminResetPassword = lazy(() => import("./WebApp/Flows/SchoolAdminFlow/SignUpLogin/SchoolAdminResetPassword"));
-const SchoolAdminForgotPassword = lazy(() => import("./WebApp/Flows/SchoolAdminFlow/SignUpLogin/SchoolAdminForgotPassword"));
-const SchoolAdminSupportPage = lazy(() => import("./WebApp/Flows/SchoolAdminFlow/MainPage/pages/SchoolAdminSupportPage"));
+const Home = lazyWithRetry(() => import("./pages/Home/Home"));
+const Admin = lazyWithRetry(() => import("./pages/Admin"));
+const Login = lazyWithRetry(() => import("./pages/Admin/Login"));
+const PricingPage = lazyWithRetry(() => import("./pages/PricingPage"));
+const FeaturesPage = lazyWithRetry(() => import("./pages/FeaturesPage"));
+const FaqPage = lazyWithRetry(() => import("./pages/FaqPage"));
+const ContactPage = lazyWithRetry(() => import("./pages/ContactPage"));
+const VisionPage = lazyWithRetry(() => import("./pages/VisionPage"));
+const VisaPage = lazyWithRetry(() => import("./pages/VisaPage"));
+const PrivacyPage = lazyWithRetry(() => import("./pages/PrivacyPage"));
+const TermsPage = lazyWithRetry(() => import("./pages/TermsPage"));
+const VerifyCertificate = lazyWithRetry(() => import("./WebApp/MainPage/VerifyCertificate"));
+const UserCreateAccount = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserCreateAccount"));
+const UserLogin = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserLogin"));
+const UserFlow = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/UserFlow"));
+const UserMainPage = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/MainPage/UserMainPage"));
+const UserSupportPage = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/MainPage/support/UserSupportPage"));
+const UserforgotPassword = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/SignUpLogin/UserforgotPassword"));
+const EdutechexAnalysis = lazyWithRetry(() => import("./WebApp/Flows/UserFlow/MainPage/EdutechexAnalysis"));
+const PartnerFlow = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/PartnerFlow"));
+const PartnerCreateAccount = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerCreateAccount"));
+const PartnerLogin = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerLogin"));
+const PartnerProfilePicture = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/UserProfileBuilding/PartnerProfilePicture"));
+const PartnerMainPage = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/MainPage/PartnerMainPage"));
+const PartnerSupportPage = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/MainPage/PartnerSupportPage"));
+const PartnerforgotPassword = lazyWithRetry(() => import("./WebApp/Flows/PartnerFlow/SignUpLogin/PartnerforgotPassword"));
+const AdminCreateAccount = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminCreateAccount"));
+const AdminLogin = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminLogin"));
+const AdminLoginOtp = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminLoginOtp"));
+const AdminForgotPassword = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminForgotPassword"));
+const AdminResetPassword = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminResetPassword"));
+const AdminProfileForm = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminProfileBuilding/AdminProfileForm"));
+const AdminProfilePicture = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/SignUpLogin/AdminProfileBuilding/AdminProfilePicture"));
+const AdminMainPage = lazyWithRetry(() => import("./WebApp/Flows/AdminFlow/MainPage/AdminMainPage"));
+const TryforFree = lazyWithRetry(() => import("./WebApp/TryforFree"));
+const SchoolAdminFlow = lazyWithRetry(() => import("./WebApp/Flows/SchoolAdminFlow/SchoolAdminFlow"));
+const SchoolAdminResetPassword = lazyWithRetry(() => import("./WebApp/Flows/SchoolAdminFlow/SignUpLogin/SchoolAdminResetPassword"));
+const SchoolAdminForgotPassword = lazyWithRetry(() => import("./WebApp/Flows/SchoolAdminFlow/SignUpLogin/SchoolAdminForgotPassword"));
+const SchoolAdminSupportPage = lazyWithRetry(() => import("./WebApp/Flows/SchoolAdminFlow/MainPage/pages/SchoolAdminSupportPage"));
 
 function App() {
   const isB2B = isB2BHost();
@@ -96,8 +98,9 @@ function App() {
         <ScrollToTop />
         <GlobalEdutechexFavicon />
         <ToastContainer position="top-right" autoClose={3000} />
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
+        <ChunkErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             {isB2B ? (
               /* 🏫 Dedicated B2B / Campus Subdomain Routes */
               <>
@@ -190,8 +193,9 @@ function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </>
             )}
-          </Routes>
-        </Suspense>
+            </Routes>
+          </Suspense>
+        </ChunkErrorBoundary>
 
         <FeedbackModal />
       </BrowserRouter>

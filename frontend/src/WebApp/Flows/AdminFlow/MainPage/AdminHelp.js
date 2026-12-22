@@ -608,21 +608,23 @@ export default function AdminHelp() {
                 </span>
               </div>
 
-              <div className="relative flex items-center">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 pointer-events-none" />
+              <div className="flex items-center gap-2 w-full rounded-xl border border-gray-200 bg-gray-50 focus-within:bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100 px-3 py-2 transition-colors">
+                <Search className="w-4 h-4 text-gray-400 shrink-0 pointer-events-none" />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search staff admin…"
-                  className="input-reset w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs text-gray-800 outline-none focus:border-indigo-500"
-                  style={{ marginTop: 0 }}
+                  aria-label="Search staff admin"
+                  className="input-reset flex-1 min-w-0 w-full text-xs text-gray-800 placeholder:text-gray-400 outline-none bg-transparent"
+                  style={{ marginTop: 0, paddingLeft: 0, paddingRight: 0 }}
                 />
                 {searchTerm && (
                   <button
                     type="button"
                     onClick={() => setSearchTerm("")}
-                    className="absolute right-2.5 text-gray-400 hover:text-gray-600"
+                    aria-label="Clear search"
+                    className="shrink-0 text-gray-400 hover:text-gray-600 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -685,13 +687,17 @@ export default function AdminHelp() {
                             {conv.name}
                           </span>
                           <span className="text-[11px] text-gray-400 shrink-0">
-                            {formatListTime(conv.lastMessageAt)}
+                            {conv.lastMessage && conv.lastMessage !== "Message deleted"
+                              ? formatListTime(conv.lastMessageAt)
+                              : ""}
                           </span>
                         </div>
 
                         <div className="flex items-center justify-between gap-2 mt-0.5">
                           <span className="text-xs text-gray-500 truncate">
-                            {conv.lastMessage || "Click to start chatting"}
+                            {conv.lastMessage && conv.lastMessage !== "Message deleted"
+                              ? conv.lastMessage
+                              : "Click to start chatting"}
                           </span>
                           {conv.unreadCount > 0 && (
                             <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
@@ -827,9 +833,7 @@ export default function AdminHelp() {
                       !prev ||
                       new Date(prev.createdAt).toDateString() !==
                         new Date(msg.createdAt).toDateString();
-                    const canDelete =
-                      isSuperAdmin ||
-                      String(msg.senderId) === String(adminInfo?.id);
+                    const canDelete = isOwn;
 
                     return (
                       <React.Fragment key={msg._id}>

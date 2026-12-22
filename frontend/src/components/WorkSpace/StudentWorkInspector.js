@@ -306,15 +306,15 @@ const StudentWorkInspector = ({
         {/* Cell 4: Current Action */}
         <div className="bg-white col-span-2 sm:col-span-1 p-3.5 flex flex-col justify-between gap-1.5 flex-1 min-w-0 2xl:min-w-[145px]">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 leading-none">
-            <Activity className="h-3 w-3 text-slate-400" />
+            <Activity className="h-3 w-3 text-slate-400 shrink-0" />
             Current Action
           </span>
           <div
-            className="text-xs font-semibold text-slate-700 truncate"
+            className="text-xs font-semibold text-slate-700 break-words"
             title={submission?.lastAction || "Workspace opened"}
           >
             {submission?.lastAction ? (
-              <span className="inline-block rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-800 truncate max-w-full">
+              <span className="inline-block rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-800 break-words max-w-full">
                 {submission.lastAction}
               </span>
             ) : (
@@ -325,7 +325,7 @@ const StudentWorkInspector = ({
 
         {/* Cell 5: Rubric Evaluation (In the exact SAME straight row on 2xl+, full-width bar on tablet/mobile) */}
         {rubricHeaderCell && (
-          <div className="col-span-2 sm:col-span-2 2xl:col-span-1 p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-0 2xl:min-w-[260px] bg-slate-50/90 hover:bg-slate-100/70 transition">
+          <div className="col-span-2 sm:col-span-3 2xl:col-span-1 p-3.5 flex items-center justify-between gap-3 shrink-0 min-w-0 2xl:min-w-[260px] bg-slate-50/90 hover:bg-slate-100/70 transition">
             {rubricHeaderCell}
           </div>
         )}
@@ -881,13 +881,13 @@ const StudentWorkInspector = ({
       {/* Row 1: Unified 5-Cell Bar in the EXACT SAME STRAIGHT ROW! */}
       {renderUnifiedTopBar()}
 
-      {/* Row 2: Code Editor (Full width when closed or on <=1279px tablet, side-by-side on xl+) */}
+      {/* Row 2: On mobile/tablet (<xl), show Rubric Panel first above code; on xl+, show Code (left) & Rubric (right) side-by-side */}
       {isRubricOpen ? (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
-          <div className="xl:col-span-7 2xl:col-span-8 space-y-4 min-w-0">
+          <div className="order-2 xl:order-1 xl:col-span-7 2xl:col-span-8 space-y-4 min-w-0">
             {renderWorkspaceBody()}
           </div>
-          <div className="xl:col-span-5 2xl:col-span-4 space-y-4 min-w-0">
+          <div className="order-1 xl:order-2 xl:col-span-5 2xl:col-span-4 space-y-4 min-w-0">
             {rubricPanel}
           </div>
         </div>

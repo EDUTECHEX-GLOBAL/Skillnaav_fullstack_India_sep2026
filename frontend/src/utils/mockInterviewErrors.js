@@ -99,6 +99,10 @@ export const getMockInterviewErrorMessage = (err, context = "default") => {
   return pickSafeBackendMessage(data) || fallback;
 };
 
+export const isExpectedFeatureNotice = (err) =>
+  err?.response?.status === 503 &&
+  ["FEATURE_DISABLED", "MAINTENANCE_MODE"].includes(err?.response?.data?.code);
+
 export const createUiError = (message) => {
   const err = new Error(message);
   err.isSafeUiError = true;

@@ -353,7 +353,10 @@ router.get("/tickets/:ticketId/messages", async (req, res) => {
       emitHelpSocketUpdate({ type: "read", ticketId: String(ticket._id) });
     }
 
-    const messages = await AdminHelpMessage.find({ ticketId: ticket._id })
+    const messages = await AdminHelpMessage.find({
+      ticketId: ticket._id,
+      deletedFor: { $ne: req.user._id },
+    })
       .select("-attachments.data")
       .sort({ createdAt: 1 })
       .lean();
@@ -594,12 +597,24 @@ router.delete("/tickets/:ticketId/messages/:messageId", async (req, res) => {
     }
 
     const isSuper = isSuperAdminUser(req);
-    const isSender = String(msg.senderId) === String(req.user._id);
+    const isSender =
+      String(msg.senderId) === String(req.user._id) ||
+      (isSuper && msg.senderType === "super_admin");
     if (!isSuper && !isSender) {
       return res.status(403).json({
         success: false,
         message: "You can only delete your own messages.",
       });
+    }
+
+    // If Super Admin deletes a message sent by another admin, hide it ONLY for the Super Admin
+    // so the staff admin's sent message history is never wiped out.
+    if (!isSender) {
+      await AdminHelpMessage.updateOne(
+        { _id: msg._id },
+        { $addToSet: { deletedFor: req.user._id } }
+      );
+      return res.json({ success: true, scope: "self", ticket });
     }
 
     await AdminHelpMessage.deleteOne({ _id: msg._id });
@@ -616,7 +631,8 @@ router.delete("/tickets/:ticketId/messages/:messageId", async (req, res) => {
       ticket.lastMessageAt = latest.createdAt;
       ticket.lastSenderType = latest.senderType;
     } else {
-      ticket.lastMessage = "Message deleted";
+      ticket.lastMessage = "";
+      ticket.lastMessageAt = null;
     }
     await ticket.save();
 
@@ -706,6 +722,10 @@ router.get("/chat/conversations", async (req, res) => {
 
     let conversations = staffList.map((staff) => {
       const entry = ticketMap.get(String(staff._id));
+      const rawLastMessage = entry?.latestThread?.lastMessage || "";
+      const hasActiveLastMessage = Boolean(
+        rawLastMessage && rawLastMessage !== "Message deleted"
+      );
       return {
         staffAdminId: String(staff._id),
         name: staff.name || staff.role,
@@ -714,8 +734,10 @@ router.get("/chat/conversations", async (req, res) => {
         status: staff.status || "Active",
         pic: staff.pic || "",
         ticketId: entry?.latestThread?._id ? String(entry.latestThread._id) : null,
-        lastMessage: entry?.latestThread?.lastMessage || "",
-        lastMessageAt: entry?.latestThread?.lastMessageAt || null,
+        lastMessage: hasActiveLastMessage ? rawLastMessage : "",
+        lastMessageAt: hasActiveLastMessage
+          ? entry?.latestThread?.lastMessageAt || null
+          : null,
         lastSenderType: entry?.latestThread?.lastSenderType || null,
         unreadCount: entry?.unreadCount || 0,
       };
@@ -810,7 +832,10 @@ router.get("/chat/messages/:staffAdminId", async (req, res) => {
       }
     }
 
-    const messages = await AdminHelpMessage.find({ ticketId: { $in: ticketIds } })
+    const messages = await AdminHelpMessage.find({
+      ticketId: { $in: ticketIds },
+      deletedFor: { $ne: req.user._id },
+    })
       .select("-attachments.data")
       .sort({ createdAt: 1 })
       .lean();

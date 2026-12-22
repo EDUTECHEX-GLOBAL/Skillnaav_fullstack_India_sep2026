@@ -123,13 +123,19 @@
   -->
   <script>
     (function () {
-      // ── 1. Synchronous cross-origin errors (Script error.) ──────────────────
+      // ── 1. Synchronous cross-origin / stale chunk errors ──────────────────
       window.addEventListener('error', function (event) {
-        if (
+        var isCrossOriginNoise =
           event.message === 'Script error.' ||
           event.message === 'Script error' ||
-          (event.message === '' && !event.filename && event.lineno === 0)
-        ) {
+          (event.message === '' && !event.filename && event.lineno === 0);
+        var isStaleChunkHtmlError =
+          typeof event.filename === 'string' &&
+          /\.chunk\.js(\?|$)/.test(event.filename) &&
+          typeof event.message === 'string' &&
+          event.message.indexOf("Unexpected token '<'") !== -1;
+
+        if (isCrossOriginNoise || isStaleChunkHtmlError) {
           event.stopImmediatePropagation();
           event.preventDefault();
         }

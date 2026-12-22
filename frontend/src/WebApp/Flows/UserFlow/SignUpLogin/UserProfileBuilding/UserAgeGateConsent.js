@@ -572,18 +572,32 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
                   type="button"
                   disabled={sendingUserOtp}
                   onClick={handleSendUserOtp}
-                  className="w-full py-3 rounded-lg bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="w-full py-3 rounded-lg bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  {sendingUserOtp ? "Sending..." : "Send OTP to My Email"}
+                  {sendingUserOtp ? (
+                    <>
+                      <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Sending OTP...</span>
+                    </>
+                  ) : (
+                    "Send OTP to My Email"
+                  )}
                 </button>
               ) : (
                 <>
                   <input
                     type="text"
-                    maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     value={userOtp}
-                    onChange={(e) => setUserOtp(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    onChange={(e) => setUserOtp(String(e.target.value ?? "").replace(/\D/g, "").slice(0, 6))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const cleaned = String(e.clipboardData?.getData("text") || "").replace(/\D/g, "").slice(0, 6);
+                      if (cleaned) setUserOtp(cleaned);
+                    }}
+                    disabled={verifyingUserOtp}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md disabled:bg-gray-50 disabled:cursor-not-allowed"
                     placeholder="Enter OTP sent to your email"
                   />
                   {userOtpError && (
@@ -593,9 +607,16 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
                     type="button"
                     disabled={verifyingUserOtp || !userOtp}
                     onClick={handleVerifyUserOtp}
-                    className="w-full py-3 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="w-full py-3 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
-                    {verifyingUserOtp ? "Verifying..." : "Verify My Email OTP"}
+                    {verifyingUserOtp ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        <span>Verifying...</span>
+                      </>
+                    ) : (
+                      "Verify My Email OTP"
+                    )}
                   </button>
                   <button
                     type="button"
@@ -621,18 +642,32 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
                   type="button"
                   disabled={sendingGuardianOtp}
                   onClick={handleSendGuardianOtp}
-                  className="w-full py-3 rounded-lg bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="w-full py-3 rounded-lg bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  {sendingGuardianOtp ? "Sending..." : "Send OTP to Guardian Email"}
+                  {sendingGuardianOtp ? (
+                    <>
+                      <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Sending OTP...</span>
+                    </>
+                  ) : (
+                    "Send OTP to Guardian Email"
+                  )}
                 </button>
               ) : (
                 <>
                   <input
                     type="text"
-                    maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     value={guardianOtp}
-                    onChange={(e) => setGuardianOtp(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    onChange={(e) => setGuardianOtp(String(e.target.value ?? "").replace(/\D/g, "").slice(0, 6))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const cleaned = String(e.clipboardData?.getData("text") || "").replace(/\D/g, "").slice(0, 6);
+                      if (cleaned) setGuardianOtp(cleaned);
+                    }}
+                    disabled={verifyingGuardianOtp}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md disabled:bg-gray-50 disabled:cursor-not-allowed"
                     placeholder="Enter OTP sent to guardian email"
                   />
                   {guardianOtpError && (
@@ -642,9 +677,16 @@ const UserAgeGateConsent = ({ open, onComplete, saving = false, mode = "DEFAULT"
                     type="button"
                     disabled={verifyingGuardianOtp || !guardianOtp}
                     onClick={handleVerifyGuardianOtp}
-                    className="w-full py-3 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="w-full py-3 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
-                    {verifyingGuardianOtp ? "Verifying..." : "Verify Guardian Email OTP"}
+                    {verifyingGuardianOtp ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        <span>Verifying...</span>
+                      </>
+                    ) : (
+                      "Verify Guardian Email OTP"
+                    )}
                   </button>
                   <button
                     type="button"
